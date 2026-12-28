@@ -1,0 +1,90 @@
+[package]
+name = "ghostlink-core"
+version = "3.0.1"
+edition = "2021"
+authors = ["Ryan K Williams"]
+description = "Core runtime primitives for Ghostlink, including planning, routing, health monitoring, and transport logic for distributed inference workloads."
+documentation = "https://rwilliamspbg-ops.github.io/Ghostlink/"
+repository = "https://github.com/rwilliamspbg-ops/Ghostlink"
+readme = "README.md"
+license = "MIT"
+keywords = ["networking", "zero-copy", "async", "llm", "inference"]
+categories = ["asynchronous", "network-programming"]
+
+# Minimum Supported Rust Version (MSRV) — kept in lockstep with ghost-link,
+# which depends on this crate and is released together with it.
+rust-version = "1.89.0"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
+
+[features]
+default = []
+rocm = []
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+
+# HMAC-based discovery frame authentication
+hmac = "0.12"
+sha2 = "0.10"
+rand = "0.8"
+crc32fast = "1.5"
+
+# Async runtime (for health monitoring)
+tokio = { version = "1", features = ["full"] }
+
+# Terminal UI
+ratatui = "0.30"
+
+# Logging
+tracing = "0.1"
+libc = "0.2.186"
+crossterm = "0.29.0"
+arc-swap = "1"
+
+# Auto-tuning cache
+serde_json = "1"
+dirs-next = "2"
+
+# mDNS peer discovery — alternative to UDP broadcast for networks (VLANs,
+# cloud VPCs) that filter broadcast traffic but still carry multicast.
+mdns-sd = "0.20"
+get_if_addrs = "0.5.3"
+
+[target.'cfg(windows)'.dependencies]
+# P/E-core (hybrid CPU) detection via GetLogicalProcessorInformationEx.
+windows-sys = { version = "0.59", features = [
+    "Win32_System_SystemInformation",
+    "Win32_Foundation",
+] }
+
+[target.'cfg(loom)'.dependencies]
+loom = "0.7"
+
+[dev-dependencies]
+loom = "0.7"
+tempfile = "3"
+tokio-test = "0.4"
+criterion = "0.5"
+proptest = "1.4"
+
+[[bench]]
+name = "baseline"
+path = "../../benches/baseline.rs"
+harness = false
+
+[[bench]]
+name = "criterion"
+path = "../../benches/criterion.rs"
+harness = false
+
+[[bench]]
+name = "tensor_streaming_fabric"
+path = "../../benches/tensor_streaming_fabric.rs"
+harness = false
+
+[[bench]]
+name = "kv_cache"
+path = "../../benches/kv_cache.rs"
+harness = false

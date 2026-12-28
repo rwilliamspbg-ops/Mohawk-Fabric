@@ -20,7 +20,7 @@ repository/build graph; no AGPL code is in the core.
 | Input | SHA | Date | License | Phase 1 action |
 |---|---|---|---|---|
 | Ghostlink | `f024f9d61b48e072829fbd8b390f05b48a8df73b` | 2026-12-23 | MIT | Import `crates/ghostlink-core` and `crates/ghost-link` |
-| Sovereign-Mohawk-Proto | `460db76326623132de6f0f1307ea4792554f9182` | 2026-12-10 | Apache-2.0 | Import the self-contained MultiKrum selector/aggregator |
+| Sovereign-Mohawk-Proto | `3446834ca7d9be7d53ee20b56f16f8ee83b0d979` (upstream HEAD); Mohawk-Nexus pins `460db76326623132de6f0f1307ea4792554f9182` | 2026-12-27 | Apache-2.0 | Import the MultiKrum selector/aggregator with finite-input guards |
 | Mohawk-Nexus (integration root) | `24dda18d426fc8a82614dba4c498cfc19a9f667d` | 2026-12-27 | Mixed | Reference only; not imported |
 | SMIP-MWP | `b99e31e1cf130cd2b867e6b41e19dbd4031ac72a` | 2026-12-10 | AGPL-3.0 | Not imported |
 | SMIP-MWP-Rust | `44390193be477f0b403337e04ea839a1d60ed874` | 2026-12-10 | AGPL-3.0 | Plugin source reference only; not imported |

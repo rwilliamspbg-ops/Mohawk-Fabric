@@ -12,6 +12,15 @@
 - Third-party dependencies keep their own licenses. Generate and review an SBOM
   per release.
 
+## Imported components (Phase 1)
+
+- Ghostlink engine crates (`ghostlink-core`, `ghost-link`) and benchmarks:
+  MIT, upstream `f024f9d`, see `THIRD_PARTY_NOTICES.md`.
+- Sovereign-Mohawk-Proto `internal/multikrum.go`: Apache-2.0, upstream
+  `3446834`, copied to `control-plane/internal/flagg`, see
+  `THIRD_PARTY_NOTICES.md`.
+- These are permissive components. No AGPL code is imported or linked.
+
 ## mohawk-fabric-afxd (separate repository)
 
 - License: **AGPL-3.0-or-later**.

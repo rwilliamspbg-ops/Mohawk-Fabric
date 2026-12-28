@@ -9,17 +9,17 @@ import (
 )
 
 const (
-	productName        = "Mohawk Fabric"
+	productName         = "Mohawk Fabric"
 	controlPlaneVersion = "0.1.0"
-	contractVersion    = "1.0.0"
+	contractVersion     = "1.0.0"
 )
 
 type versionResponse struct {
-	Name               string `json:"name"`
-	Version            string `json:"version"`
-	ContractVersion    string `json:"contract_version"`
-	DefaultTransport  string `json:"default_transport"`
-	Plugin             string `json:"plugin"`
+	Name             string `json:"name"`
+	Version          string `json:"version"`
+	ContractVersion  string `json:"contract_version"`
+	DefaultTransport string `json:"default_transport"`
+	Plugin           string `json:"plugin"`
 }
 
 type federationStatus struct {
@@ -61,11 +61,11 @@ func newMux() *http.ServeMux {
 			return
 		}
 		writeJSON(w, http.StatusOK, versionResponse{
-			Name:              productName,
-			Version:           controlPlaneVersion,
-			ContractVersion:   contractVersion,
-			DefaultTransport:  "ggml-rpc",
-			Plugin:            "disabled",
+			Name:             productName,
+			Version:          controlPlaneVersion,
+			ContractVersion:  contractVersion,
+			DefaultTransport: "ggml-rpc",
+			Plugin:           "disabled",
 		})
 	})
 

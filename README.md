@@ -2,17 +2,21 @@
 
 Verified local inference fabric. Product: **Mohawk Fabric**. Inference engine: **Ghostlink**.
 
-Status: **Phase 0/1 scaffold**. This repository contains the product shell, the
-v1.0 bridge contract, a Go control-plane stub, and the Rust core library/plan
-model. It does not yet contain the full Ghostlink engine, React GUI, or FL
-runtime; those are imported in Phase 1 after the freeze and license gate.
+Status: **Phase 1 import**. The Ghostlink engine crates and the Proto MultiKrum
+selector are imported; the GUI, full FL coordinator, and AF_XDP datapath remain
+deferred. This repository contains the product shell, the v1.0 bridge contract,
+a Go control-plane stub, the Rust core library/plan model, and the imported
+engine/aggregation code. It does not yet contain the full GUI or federated
+training loop.
 
 ## What is here
 
 - `bridge/` — canonical v1.0 contract, schema, version manifest, examples, and hash manifest.
 - `control-plane/` — Go control-plane stub with health/version/FL/plugin status endpoints.
 - `crates/mohawk-fabric-core/` — Rust core library: contract types, deterministic placement-plan validation, and the default `ggml-rpc` transport trait.
-- `docs/` — architecture, licensing boundary, and product scope.
+- `crates/ghostlink-core/`, `crates/ghost-link/` — imported Ghostlink 3.0.1 engine crates (MIT), frozen at `f024f9d`.
+- `control-plane/internal/flagg/` — imported Sovereign-Mohawk-Proto MultiKrum (Apache-2.0), frozen at `3446834`.
+- `docs/` — architecture, licensing boundary, freeze record, and Phase 1 import notes.
 - `.github/workflows/ci.yml` — build/test/contract/license gate.
 
 ## What is deliberately not here
