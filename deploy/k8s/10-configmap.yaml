@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mohawk-control-plane-config
+  namespace: mohawk-fabric
+  labels:
+    app.kubernetes.io/part-of: mohawk-fabric
+data:
+  CONTROL_PLANE_ADDR: "0.0.0.0:8080"
+  MF_VERSION: "1.0.0"
+  MF_PLUGIN: "disabled"
+  MF_NOTE: "Core control plane. The optional AF_XDP plugin is not bundled and is not required. Workers are external llama.cpp/ggml-rpc servers or the demo mock worker."

@@ -67,3 +67,143 @@ fl-beta-full: fl-beta
 	fi
 	FL_VENV="$(FL_REAL_PYTHON)" LLAMA_SRC="$(FL_REAL_LLAMA_SRC)" \
 		"$(FL_REAL_PYTHON)" scripts/fl_beta_real_acceptance.py
+
+# ---------------------------------------------------------------------------
+# Agent D — security, supply chain, and hardening (append-only)
+# ---------------------------------------------------------------------------
+FUZZ_TIME ?= 20s
+FUZZ_TIMEOUT ?= 90s
+RUST_FUZZ_INPUTS ?= 200
+SBOM_DIR ?= build/sbom
+RELEASE_DRY_RUN ?= 1
+
+.PHONY: security sbom sbom-check test-mtls mtls-demo fuzz fuzz-go fuzz-rust license-self-test sign-release
+
+license-self-test:
+	$(PY) scripts/check_core_licenses.py --self-test
+
+sbom:
+	@mkdir -p $(SBOM_DIR)
+	$(PY) scripts/sbom.py all --out $(SBOM_DIR)
+
+sbom-check:
+	$(PY) scripts/sbom.py check --dir $(SBOM_DIR)
+
+test-mtls:
+	cd security/mtls && $(GO) test ./...
+
+mtls-demo:
+	cd security/mtls && $(GO) run ./cmd/demo
+
+fuzz-go:
+	cd fuzz/bridge && $(GO) test -run='^$$' -fuzz=FuzzBridgeContractParse -fuzztime=$(FUZZ_TIME) -timeout=$(FUZZ_TIMEOUT)
+
+fuzz-rust:
+	@mkdir -p build/fuzz/corpus
+	$(PY) scripts/gen_fuzz_corpus.py --out build/fuzz/corpus
+	cd fuzz/rust-harness && CARGO_TARGET_DIR=$(CURDIR)/target $(CARGO) run --quiet -- --corpus ../../build/fuzz/corpus --max-inputs $(RUST_FUZZ_INPUTS) --max-frame 264
+
+fuzz: fuzz-go fuzz-rust
+
+sign-release:
+	@scripts/sign_release.sh $(if $(filter 0,$(RELEASE_DRY_RUN)),--publish,--dry-run --force) $(SIGN_EXTRA)
+
+security: license-self-test licenses sbom sbom-check test-mtls fuzz mtls-demo sign-release
+	@echo "security targets complete (dry-run signing unless RELEASE_DRY_RUN=0)"
+
+# --- Packaging, install, and clean-room (Agent C) ---
+# Appended at the end; existing targets are untouched. C owns these paths and
+# does not sign artifacts (Agent D owns signing/SBOM).
+
+.PHONY: package package-check docker-build docker-smoke cleanroom cleanroom-quick
+
+VERSION ?= $(shell cat VERSION 2>/dev/null || echo 1.0.0)
+PY ?= python3
+
+package:
+	$(PY) deploy/package.py build --version $(VERSION)
+
+package-check:
+	$(PY) deploy/package.py check --release release/$(VERSION)
+
+docker-build:
+	docker build --build-arg MF_VERSION=$(VERSION) -t mohawk-fabric-control-plane:$(VERSION) -f Dockerfile .
+
+docker-smoke:
+	$(PY) deploy/docker_smoke.py --version $(VERSION)
+
+cleanroom:
+	$(PY) deploy/cleanroom.py --log deploy/evidence/clean-room.log
+
+cleanroom-quick:
+	$(PY) deploy/cleanroom.py --skip-docker --log deploy/evidence/clean-room-quick.log
+
+# --- Agent A: production control plane + Gateway (:8000) ---
+# Appended at the end; existing targets are untouched. The shared Makefile is
+# owned by Parent, so these are additive and reversible.
+.PHONY: gateway test-gateway run-gateway
+
+# Build the control plane (:8080) and the Gateway (:8000) into
+# control-plane/tmp/ (gitignored; removed by 'make clean').
+gateway:
+	mkdir -p control-plane/tmp
+	cd control-plane && $(GO) build -o tmp/mohawk-control-plane .
+	cd control-plane && $(GO) build -o tmp/mohawk-gateway ./cmd/gateway
+
+# Integration tests with the deterministic fake inference worker (no llama
+# server, no model weights, no network beyond loopback). Includes the
+# fail-closed/no-retry, audit, metrics, and OpenAI shape assertions.
+test-gateway:
+	cd control-plane && $(GO) test ./internal/gateway/ ./internal/placement/ -count=1 -v
+
+# Run the Gateway in the foreground (env: GATEWAY_ADDR, GATEWAY_API_KEYS,
+# GATEWAY_NODES_FILE, GATEWAY_MODELS_FILE, GATEWAY_AUDIT_LOG, ...).
+run-gateway:
+	cd control-plane && $(GO) run ./cmd/gateway
+
+# --- Agent E: SDK conformance, operator docs, mock smoke benchmark ---
+# Appended at the end; existing targets are untouched. Append-only block;
+# reversible by removing this block. Does not modify contract, bridge,
+# control-plane Go, GUI, packaging, security, or FL scripts.
+.PHONY: sdk-conformance bench-smoke
+
+# Official contract validator + all four SDK conformance CLIs + per-SDK tests.
+sdk-conformance:
+	$(PY) sdk/conformance/run.py --root $(CURDIR)
+
+# Controlled mock loopback micro-benchmark. Not a product benchmark.
+bench-smoke:
+	$(PY) sdk/bench/smoke.py --requests 20
+
+# --- Agent B: GUI operator dashboard -----------------------------------------
+# Appended at the end; existing targets are untouched. Append-only block;
+# reversible by removing this block. Does not modify control-plane Go,
+# packaging, security, SDK, bridge schema, README, or FL targets.
+GUI_HOST ?= 127.0.0.1
+GUI_PORT ?= 8011
+
+.PHONY: gui-build gui-dev test-gui
+
+# Syntax-check the dashboard assets and mock/smoke scripts; no build output.
+gui-build:
+	@python3 -m py_compile gui/mock_server.py gui/smoke_test.py
+	@if command -v node >/dev/null 2>&1; then node --check gui/js/api.js && node --check gui/js/app.js; fi
+	@test -f gui/index.html && test -f gui/css/styles.css
+	@echo "GUI static assets OK: gui/"
+
+# Serve the dashboard on :8011. Mock API by default (demo-key is used
+# automatically); GATEWAY_URL switches to a live proxy:
+#   make gui-dev GATEWAY_URL=http://127.0.0.1:8000
+gui-dev:
+	@python3 gui/mock_server.py --host $(GUI_HOST) --port $(GUI_PORT) $(if $(GATEWAY_URL),--upstream $(GATEWAY_URL),)
+
+# Start the mock and run the headless smoke test (HTTP/HTML assertions;
+# --browser needs Python Playwright + Chromium for the render/screenshot).
+test-gui:
+	@$(PY) gui/smoke_test.py
+
+# --- Agent C: Gateway packaging smoke ---------------------------------------
+# Build both binaries (control plane + Gateway) and run the full path with the
+# mock worker: health/version, auth, registration, /v1/models, chat completion.
+gateway-smoke:
+	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; 	version=$$(cat VERSION); arch=$$(go env GOARCH); 	python3 deploy/package.py build --version "$$version" --out "$$tmp" --targets "$$arch" >/dev/null; 	tar -xzf "$$tmp/$$version/mohawk-control-plane_$${version}_linux_$${arch}.tar.gz" -C "$$tmp"; 	python3 deploy/gateway_smoke.py --bin-dir "$$tmp/bin" --expect-version "$$version"

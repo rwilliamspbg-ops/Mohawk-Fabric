@@ -1,0 +1,92 @@
+name: security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  license-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scan source, manifests, and lockfiles
+        run: python3 scripts/check_core_licenses.py
+
+      - name: Self-test the gate (must fail on an injected leak)
+        run: python3 scripts/check_core_licenses.py --self-test
+
+  sbom:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+
+      - name: Generate and validate CycloneDX SBOM
+        run: |
+          make sbom
+          make sbom-check
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: build/sbom/*.cdx.json
+          if-no-files-found: error
+
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+
+      - name: Bounded Go fuzz
+        run: make fuzz-go
+
+      - name: Bounded Rust harness
+        run: make fuzz-rust
+
+  mtls:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+
+      - name: mTLS tests and handshake demo
+        run: |
+          make test-mtls
+          make mtls-demo
+
+  sign-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dry-run signing and verification
+        run: |
+          make sign-release
+          ./scripts/sign_release.sh --verify-only build/security/release-dryrun

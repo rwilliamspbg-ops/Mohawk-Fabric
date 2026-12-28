@@ -1,0 +1,81 @@
+name: package
+
+# Packaging CI for Mohawk Fabric v1.0.0.
+#
+# Produces unsigned release artifacts and checksums. Signing, SBOM, and
+# provenance are owned by Agent D (security workflow); this workflow does not
+# sign and does not hold signing keys. Gateway/GUI/SDK builds are not part of
+# this workflow unless their owners add them.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - name: Install Python validation dependency
+        run: python3 -m pip install jsonschema
+      - name: Verify
+        run: make verify
+
+  package:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+      - name: Package versioned binaries and deployment bundle
+        run: make package
+      - name: Check release integrity and smoke binaries
+        run: make package-check
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mohawk-fabric-${{ github.ref_name }}
+          path: release/
+          if-no-files-found: error
+
+  docker:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image and smoke /health, /version, healthcheck, non-root
+        run: make docker-smoke
+      - name: Validate compose files
+        run: |
+          docker compose -f docker-compose.yml config -q
+          docker compose -f docker-compose.yml -f docker-compose.external-workers.yml --profile external-workers config -q
+
+  cleanroom:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.3
+      - name: Clean-room build, install, container smoke, and release check
+        run: make cleanroom
+      - name: Upload clean-room log
+        uses: actions/upload-artifact@v4
+        with:
+          name: clean-room-log
+          path: deploy/evidence/clean-room.log
+          if-no-files-found: warn
+
+  # No signing job: Agent D owns signing/SBOM and runs its own dry-run path.

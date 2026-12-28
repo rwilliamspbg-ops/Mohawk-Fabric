@@ -29,6 +29,22 @@
 > signing, auth, metrics, tamper, restart, and fail-closed negatives. The fast 2D
 > orchestration harness remains 14/14, 0 failed, 2 notes. FL Beta is accepted for
 > its Beta scope (tiny/LoRA, 2-3 LAN clients, localhost/token, no WAN/plugin/full-model).
+>
+> **v1.0 candidate (2026-12-28).** The Go control plane (`:8080`) and Gateway
+> (`:8000`) are implemented with API-key auth, routing, audit, metrics, node
+> registry, deterministic placement, and OpenAI-compatible
+> `/v1/chat/completions`; integration tests pass with a fake inference worker
+> (`make test-gateway`). Packaging includes `install.sh`, Docker/Compose, K8s/Helm,
+> release artifacts, and a clean-room check (latest count in
+> [docs/PHASE5_INSTALL.md](docs/PHASE5_INSTALL.md)); SBOM, mTLS hooks, fuzzing,
+> and a signing/verify path are implemented (`make security`). Go/Rust/Python/TS
+> SDKs pass conformance (`make sdk-conformance`, 9/9). See
+> [docs/V1_0_RELEASE_READINESS.md](docs/V1_0_RELEASE_READINESS.md) for the
+> checklist and remaining risks. These are functional gates, not benchmarks:
+> no real llama.cpp inference was run on this host, and no production WAN,
+> full-model FL, or clean-tag signed-release claim is made yet. A pre-release
+> commit/tag, `v1.0.0-rc.1`, records this integration; final `v1.0.0` is not
+> tagged or published.
 
 ---
 
@@ -50,12 +66,16 @@ claims are not made from tiny loopback runs or warmed builds.
 
 | Layer | What it is | Status |
 | --- | --- | --- |
-| Core | Apache-2.0 product shell, contract, Go control-plane skeleton, Rust core/plan model | Active; CI green |
+| Core | Apache-2.0 product shell, contract, Go control plane (`:8080`), Rust core/plan model | Implemented; `make verify` green |
+| Gateway | API-key auth, routing, audit, metrics, node registry, deterministic placement, OpenAI-compatible API (`:8000`) | Implemented; integration-tested with a fake worker (`make test-gateway`) |
 | Inference engine | Ghostlink (MIT), imported at `f024f9d`; llama.cpp/ggml-rpc runtime | Integrated for Phase 2 harnesses |
 | Workers | External RPC-enabled llama.cpp workers / ggml-rpc | Used by Phase 2 harnesses; not built by this repo |
 | Plugin | AF_XDP datapath, AGPL-3.0, separate repository/process, optional | Separate; not required by core |
 | FL Beta | Full real gate PASS (6/6 scenarios, 233 PASS lines) + 2D orchestration 14/14 | **Accepted (Beta scope)**; remote/mTLS/WAN/plugin/full-model out of scope |
-| GUI / full production surface | Product-scope surface | Not complete in this repository |
+| Packaging / install | `install.sh`, Docker/Compose, K8s/Helm, release artifacts, clean-room script | Implemented; clean-room 16/0/0 with Gateway; package-check/gateway-smoke/docker-smoke green |
+| Security / supply chain | mTLS hooks, SBOM, fuzz, signing/verify, rotation docs | Implemented; `make security` green; final clean-tag signing pending |
+| SDKs | Go/Rust/Python/TypeScript thin clients + conformance | Implemented; `make sdk-conformance` 9/9 |
+| GUI | Operator dashboard (`gui/`) | Implemented; `make test-gui` 10/10; see `docs/GUI.md` |
 
 ---
 
@@ -74,11 +94,23 @@ scale, or production readiness.
 | Single-node parity | PASS | `make parity` `--trials 3`: identical model id/content/usage, genuine split evidence; earlier JSON-backed runs 27/27 identical |
 | Phase 2 gate | PASS | `make phase2` runs failover, authz, and parity |
 | FL Beta | Full real gate PASS (6/6, 233 PASS lines, 0 failed/notes/unverified) + 2D 14/14, 0 failed, 2 notes | Real HF/PEFT trainer -> Go coordinator -> merged adapter -> GGUF -> llama.cpp engine; restart/auth/signature/tamper/negatives |
+| Gateway control plane | PASS (integration) | `make test-gateway`: 401 auth, routing/OpenAI shape, deterministic placement, fail-closed 503/no in-flight retry, failover to healthy replica, streaming `[DONE]`, audit redaction, metrics, admin key, federation/plugin status, no-workers/capacity, `/ready` |
+| Packaging / clean-room | PASS | `make package-check`, `make gateway-smoke`, `make docker-smoke`; `make cleanroom` 16 PASS / 0 FAIL / 0 SKIP with Gateway; install from tarball/source, Docker, K8s dry-run, Helm template |
+| Security / supply chain | PASS (dry-run) | `make security`: license self-test + 166-file gate, SBOM 3 files/1,041 components, mTLS positive + 3 negatives, Go fuzz 204,549 execs/9 interesting, Rust bounded harness, signing dry-run/verify; final 1.0.0 signing dry-run/verify (9 artifacts) passes, tamper detected |
+| SDK conformance | PASS (9/9) | `make sdk-conformance`: Python 6/6 examples, 8/8 negatives, 9/9 integration; Go 6/6, 8/8, 15/15; Rust 6/6, 8/8, 40/40; TS 6/6, 8/8, 26/26 |
+| GUI | PASS (10/10) | `make test-gui`: self-contained dashboard, assets/endpoint wiring, public endpoints, auth both headers, nodes, optional plugin, federation + FL round, jobs, audit limit, unknown 404; headless screenshots and live Gateway proxy |
+| Gateway E2E | PASS twice | `bash scripts/gateway_e2e.sh`: built CP+Gateway+stub worker; auth/OpenAI/streaming/audit/metrics/federation; worker loss -> fail-closed 502/503 + Retry-After, no in-flight retry |
 
 Phase 2 details and caveats live in [docs/PHASE2_TWO_NODE.md](docs/PHASE2_TWO_NODE.md),
 [docs/PHASE2_FAILOVER.md](docs/PHASE2_FAILOVER.md),
 [docs/PHASE2_AUTHZ.md](docs/PHASE2_AUTHZ.md), and
 [docs/PHASE2_PARITY.md](docs/PHASE2_PARITY.md).
+
+> **Rerun note.** Phase 2 and the FL full real gate are documented PASS from
+> prior work. This host has no `llama-server`/`ggml-rpc` binaries and no
+> `/tmp/flvenv312`, so those full-real gates were not rerun in this integration
+> pass. The Gateway, packaging, security, and SDK gates above were rerun on
+> 2026-12-28 with the commands shown in the readiness report.
 
 > **Failover caveat.** The supervisor/gateway is a loopback harness boundary,
 > not Ghostlink's production control plane. The raw llama.cpp coordinator still
@@ -184,8 +216,8 @@ See [docs/PHASE3_FL_CONTRACT.md](docs/PHASE3_FL_CONTRACT.md) and
 | 1 | Import Ghostlink/Proto, core/contract/CI, plugin boundary | Complete for import/contract |
 | 2 | 2-node split, failover, authz, single-node parity | Verified by separate gate; not in default CI |
 | 3 | FL Beta acceptance; plugin optional and measured | Full real gate PASS; Beta accepted (Beta scope) |
-| 4 | mTLS, focused Lean proofs, fuzzing, SBOM, signed releases | Planned |
-| 5 | Clean-room install and v1.0.0 | Planned |
+| 4 | mTLS, focused Lean proofs, fuzzing, SBOM, signed releases | Partial: mTLS hooks, SBOM, fuzz, signing/verify dry-run; Lean proofs not started; final clean-tag signing pending |
+| 5 | Clean-room install and v1.0.0 | Candidate: install.sh, Docker/Compose, K8s/Helm, release artifacts, clean-room; final tag/signature pending |
 
 ```mermaid
 flowchart LR
@@ -208,12 +240,17 @@ check that can run without those assets.
 | Path | Contents |
 | --- | --- |
 | `bridge/` | Contract v1.0.0 schema, version manifest, examples, hash manifest, validator |
-| `control-plane/` | Go control-plane skeleton, FL aggregation helper, federation harness command (in progress) |
+| `control-plane/` | Go control plane (`:8080`), Gateway (`cmd/gateway`, `:8000`), placement, FL coordinator, metrics/audit |
+| `gui/` | Operator dashboard and mock/smoke server |
+| `sdk/` | Go/Rust/Python/TypeScript clients and conformance suite |
+| `security/`, `fuzz/` | mTLS package/lab PKI, SBOM/signing/license scripts, fuzz harnesses |
+| `deploy/`, `Dockerfile`, `docker-compose*.yml`, `install.sh` | Packaging, install, clean-room, K8s/Helm, release build/check |
+| `release/` | Build output for v1.0.0 artifacts (gitignored; not source) |
 | `crates/mohawk-fabric-core/` | Rust core library: contract types, deterministic placement-plan validation, transport trait |
 | `crates/ghostlink-core/`, `crates/ghost-link/` | Imported Ghostlink engine crates (MIT), pinned at `f024f9d` |
 | `control-plane/internal/flagg/` | Imported Sovereign-Mohawk-Proto MultiKrum (Apache-2.0), pinned at `3446834` |
-| `scripts/` | Phase 2 harnesses, FL trainer/acceptance harness, contract/license checks, social image generator |
-| `docs/` | Architecture, scope, licensing, freeze/import/Phase 2/Phase 3 notes |
+| `scripts/` | Phase 2/FL harnesses, contract/license/SBOM/signing/cert/fuzz-corpus checks, Gateway E2E |
+| `docs/` | Architecture, scope, licensing, API/control-plane, Phase 2–5, security, SDK, operator, benchmark, clean-room, WBS/release-readiness |
 | `third_party/`, `THIRD_PARTY_NOTICES.md`, `NOTICE` | Upstream notices and license boundary |
 | `benches/` | Ghostlink benchmarks (imported) |
 
@@ -286,26 +323,44 @@ set `FL_REAL_PYTHON` / `FL_REAL_LLAMA_SRC`. The real gate is intentionally
 outside the default verify/CI because those external prerequisites are not
 part of the hosted default job.
 
-Run the control-plane skeleton:
+Run the control plane and Gateway (both built by `make gateway`):
 
 ```sh
-cd control-plane
-go run .
-curl -s http://127.0.0.1:8080/health
-curl -s http://127.0.0.1:8080/version
+make gateway
+# terminal 1: internal control plane (:8080)
+./control-plane/tmp/mohawk-control-plane
+# terminal 2: Gateway (:8000), with at least one client key
+export GATEWAY_API_KEYS='dev-key-1'
+export GATEWAY_ADMIN_KEY='dev-admin'
+./control-plane/tmp/mohawk-gateway
+curl -fsS http://127.0.0.1:8000/health
+curl -fsS -H 'X-API-Key: dev-key-1' http://127.0.0.1:8000/v1/models
 ```
 
-The control plane is a skeleton; the full gateway/GUI/production control-plane
-surfaces are not complete in this repository.
+Gateway env vars include `GATEWAY_ADDR`, `GATEWAY_API_KEYS`,
+`GATEWAY_ADMIN_KEY`, `GATEWAY_CONTROL_PLANE_URL` (default
+`http://127.0.0.1:8080`), `GATEWAY_NODES_FILE`, `GATEWAY_MODELS_FILE`, and
+`GATEWAY_AUDIT_LOG`. See [docs/API.md](docs/API.md) for endpoints, errors,
+streaming, and the one-attempt/no-retry fail-closed behavior. The control plane
+has no auth of its own; keep it on loopback or a private network.
+`make run-gateway` runs the Gateway in the foreground; `make test-gateway`
+runs the integration suite.
 
 ### Useful checks
 
 ```sh
-make lint       # rustfmt/clippy -D warnings, go vet
-make test       # Go + Rust tests
-make contract   # schema/hash/example validation
-make licenses   # core no-AGPL gate
-make build      # Rust + Go builds
+make lint             # rustfmt/clippy -D warnings, go vet
+make test             # Go + Rust tests
+make contract         # schema/hash/example validation
+make licenses         # core no-AGPL gate
+make build            # Rust + Go builds
+make test-gateway     # Gateway/placement integration tests (fake worker)
+make test-gui          # dashboard 10-check smoke (mock + live proxy)
+make sdk-conformance  # Go/Rust/Python/TS contract + Gateway-subset conformance
+make security         # license self-test, SBOM, mTLS, fuzz, signing dry-run
+make package-check    # verify release/1.0.0 layout, checksums, Gateway smoke
+make docker-smoke     # Docker build/smoke: control plane + Gateway + mock worker
+make cleanroom        # full Phase 5 clean-room (Docker/K8s/Helm when available)
 ```
 
 ---
@@ -357,8 +412,9 @@ by the tiny/loopback runs.
 - **AF_XDP plugin:** AGPL-3.0-or-later, separate repository/release/process,
   optional install. This repo contains no AGPL code and must not link/vendor it.
 - CI enforces the core no-AGPL gate. Review `THIRD_PARTY_NOTICES.md` and
-  `NOTICE` before redistributing. SBOM/signed-release work is planned for
-  Phase 4.
+  `NOTICE` before redistributing. SBOM, mTLS hooks, fuzzing, and a signing/verify
+  path are implemented (`make security`); final clean-tag signing with a pinned
+  key is the remaining release step. See [docs/PHASE4_SECURITY.md](docs/PHASE4_SECURITY.md).
 
 ### Plugin boundary
 
@@ -377,8 +433,10 @@ Do not commit credentials, runtime keys, or tokens. Use environment/secret
 management for local development; the repository keeps local key material
 untracked and mode `0600`. See [docs/SECURITY_ROTATION.md](docs/SECURITY_ROTATION.md)
 for the rotation record. Use GitHub private vulnerability reporting for security
-issues; this repository is not a production security audit. mTLS, Lean proofs,
-fuzzing, SBOM, and signed releases are Phase 4 work.
+issues; this repository is not a production security audit. Phase 4 has mTLS
+hooks, SBOM, fuzzing, and a signing/verify path; Lean proofs and a final
+clean-tag signed release are not complete. mTLS is not yet wired into the
+Gateway/control plane (reusable package and lab PKI only).
 
 ---
 
@@ -390,8 +448,10 @@ fuzzing, SBOM, and signed releases are Phase 4 work.
 - No clean-room claims from warmed builds; upstream inputs are pinned/frozen.
 - No throughput/latency numbers carried across models, hardware, or domains.
   Phase 2 numbers are functional loopback/CI evidence, not benchmarks.
-- The current repository is a verified scaffold/harness; the full GUI, production
-  control plane, and signed release pipeline are not complete.
+- The repository is a v1.0 candidate, not a finished production release: the
+  control plane/Gateway, packaging, security hooks, and SDKs are implemented and
+  tested with fake/mock workers, but real llama.cpp inference, production WAN,
+  full-model FL, final clean-tag signing, and arm64 execution are not claimed.
 
 ---
 

@@ -1,0 +1,262 @@
+# Mohawk Fabric v1.0 — Work Breakdown & Status Board
+
+Updated: 2026-12-28 (PST)
+Parent: Parent Orchestrator (desk-mini)
+Repo: `/home/ryan/Mohawk-Fabric` (branch `main`; integration committed as
+pre-release tag `v1.0.0-rc.1`; final `v1.0.0` not tagged)
+
+## Current verified state (checked 2026-12-28)
+
+| Item | Result | Evidence |
+| --- | --- | --- |
+| `make verify` | **PASS (exit 0)** | lint (rustfmt/clippy `-D warnings`, go vet), Go+Rust tests, contract (6 examples / 8 artifacts), license gate |
+| Core license gate | PASS | no AGPL/Affero in source/manifests |
+| Phase 2 gates | Documented PASS; **not rerun here** | README + `docs/PHASE2_*.md`; harness needs an RPC-enabled llama.cpp build and GGUF, neither present on this host |
+| FL Beta full real gate | Documented PASS 6/6 (233 PASS lines); **not rerun here** | README; needs HF/PEFT env and llama.cpp checkout; `/tmp/flvenv312` and `~/Ghostlink/models` absent |
+| Control plane + Gateway | Implemented: :8080 production control plane + :8000 Gateway (auth/routing/audit/metrics/placement/OpenAI), federationd proxy | `control-plane/main.go`, `cmd/gateway`, `internal/gateway`, `docs/API.md`; `make verify`, `make test-gateway` |
+| GUI | Implemented: read-only dashboard + mock/static server + 10-check smoke + screenshots | `gui/`, `docs/GUI.md`; `make test-gui` 10/10 |
+| Packaging / clean-room | Implemented: install.sh, Docker/Compose, K8s/Helm, release build/check, clean-room; Gateway inclusion follow-up | `install.sh`, `Dockerfile`, `deploy/`, `docs/PHASE5_INSTALL.md`; `make package-check` |
+| Security / supply chain | Implemented: mTLS package/lab PKI, SBOM, fuzz, signing/verify, AGPL gate | `security/`, `fuzz/`, `scripts/sbom.py`, `scripts/sign_release.sh`; `make security` |
+| SDKs / docs | Implemented: Go/Rust/Python/TS clients + conformance + operator/architecture/benchmark/clean-room docs | `sdk/`, `docs/SDK.md`; `make sdk-conformance` 9/9 |
+
+Important: the prompt's "control plane is a skeleton" was true for the original
+:8080 process, but not for the FL coordinator. Agent A has since replaced the
+:8080 skeleton with a production control plane and added Gateway :8000, so that
+statement is superseded by the integration results below.
+
+## Task status (2026-12-28 integration pass)
+
+| Task | Owner | Status | Gate / evidence |
+| --- | --- | --- | --- |
+| A — Control plane + Gateway | Agent A | **Complete**; :8080 production control plane + :8000 Gateway, federationd proxy, placement parity, integration tests, `docs/API.md` | `make verify` exit 0; `make test-gateway` all named tests pass; `scripts/gateway_e2e.sh` PASS twice (stub worker) |
+| B — GUI | Agent B | **Complete**; read-only dashboard, mock/static server, 10-check smoke, docs, headless screenshots, live Gateway proxy | `gui/`, `docs/GUI.md`; `make test-gui` 10/10; live smoke shows node/audit fallback/plugin/FL-disabled/25 metrics; known `/api/jobs` and FL-round-detail gaps documented |
+| C — Packaging / clean-room | Agent C | **Complete**; `package.py` builds/smokes Gateway, release tarballs/manifests include it, Docker/compose/K8s optional docs cover it; full clean-room 16/0/0 with Gateway | `make package-check`, `make gateway-smoke`, `make cleanroom` (16 PASS/0 FAIL/0 SKIP), `make docker-smoke` |
+| D — Security / supply chain | Agent D | **Complete**; mTLS package/lab PKI, SBOM, fuzz, signing/verify, AGPL gate, Phase 4 docs | `make security` exit 0: license self-test, SBOM 3 files/1,041 components, mTLS PASS + 3 negatives, Go fuzz 204,549 execs/9 interesting, Rust bounded harness, signing dry-run/verify |
+| E — SDKs / docs / FL polish | Agent E | **Complete**; Go/Rust/Python/TS clients, conformance, mock gateway, docs | `make sdk-conformance` 9/9; per-SDK suites pass; clean-room copy passes |
+
+### Integration checks rerun by Parent (2026-12-28)
+
+| Check | Result | Notes |
+| --- | --- | --- |
+| `make verify` | exit 0 | lint, Go+Rust tests, contract 6 examples/8 artifacts, license gate 166 files |
+| `make test-gateway` | exit 0 | auth, routing/OpenAI shape, deterministic placement, fail-closed no-retry, failover, streaming, validation, audit, metrics, admin key, federation/plugin, no-workers/capacity, ready |
+| `make test-gui` | exit 0 | 10/10 checks: self-contained HTML, assets/endpoint wiring, public endpoints, auth 401/200 both headers, nodes, optional plugin, federation + FL round 2/3, 3 jobs, audit limit, unknown 404 |
+| `scripts/gateway_e2e.sh` | PASS twice | real built CP+Gateway+stub worker; auth/OpenAI/streaming/audit/metrics/federation; worker loss -> fail-closed 502/503 + Retry-After, no in-flight retry. Uses ephemeral ports; a stale clean-room control plane on :18081 caused one false 502 before the fix |
+| `make gateway-smoke` | **exit 0** | release-built CP+Gateway+stub worker: health/version, auth, node/model registration, `/v1/models`, chat completion, `/ready` |
+| `make docker-smoke` | exit 0 | Docker build/smoke: CP+Gateway+mock worker, auth 401, registration, `/ready`, `/v1/models`, chat, non-root |
+| `make sdk-conformance` | exit 0 | 9/9 checks; Python 6/6 + 8/8 + 9/9; Go 6/6 + 8/8 + 15/15; Rust 6/6 + 8/8 + 40/40; TS 6/6 + 8/8 + 26/26 |
+| `make security` | exit 0 | license self-test; SBOM 3 files/1,041 components; mTLS PASS + 3 negatives; Go fuzz 204,549 execs/9 interesting; Rust harness; signing dry-run/verify |
+| `make package-check` | exit 0 | current release (control-plane + Gateway): checksums/layout/no weights/paths + amd64 smoke + arm64 ELF |
+| Full clean-room with Gateway | **PASS 16 / 0 / 0** | C rerun 2026-12-28 with Gateway in the release set; `deploy/evidence/clean-room.log` |
+
+## Priority order (default)
+
+1. **P0** — Production control plane + Gateway + OpenAI API (Agent A)
+2. **P0** — Clean packaging path + Docker/K8s + clean-room (Agent C)
+3. **P1** — GUI MVP (Agent B)
+4. **P1** — mTLS + SBOM + signed release + fuzzing + license gate (Agent D)
+5. **P1** — SDKs + operator docs + clean-room companion + FL polish (Agent E)
+6. **P2** — narrow Lean proofs, advanced fuzzing, benchmarks, polish
+
+## Task cards
+
+### A — Control Plane & Gateway (P0, owner: Agent A)
+
+**Goal.** Replace the :8080 skeleton with a production Go control plane and add
+Gateway :8000 (API-key auth, routing, audit, metrics, node registry,
+deterministic placement, OpenAI-compatible API). Integrate the existing FL
+coordinator (`cmd/federationd`) rather than duplicating it; expose federation
+status through the Gateway.
+
+**Inputs.** `control-plane/`, `bridge/`, `docs/PHASE3_FL_REAL_CONTRACT.md`,
+`docs/PHASE2_*.md`, `scripts/two_node_*.py` patterns, Go 1.27.2.
+
+**Constraints.** Apache-2.0 core, zero AGPL; fail-closed; no silent retry of
+in-flight requests (clear 503); no plugin requirement; no production WAN or
+full-model FL claims; no merged core/plugin binary; reversible, phase-aligned
+changes; keep `make verify` green. Do not modify FL contract, FL acceptance
+scripts, or AGPL plugin code without parent sign-off.
+
+**Owned paths.** `control-plane/**`, `docs/API.md`, `docs/CONTROL_PLANE.md`,
+and additive `Makefile` targets (`gateway`, `test-gateway`, `run-gateway`).
+Do not edit `README.md` (Parent/E), Docker/packaging files (C), security CI
+(D), or SDK paths (E).
+
+**Deliverable / DoD.**
+- Gateway with API-key auth (401 missing/wrong), routing, append-only audit
+  log, Prometheus-style metrics, node registry, deterministic placement.
+- OpenAI-compatible `/v1/chat/completions` (and documented
+  `/v1/models`, `/health`, `/version`, plugin/federation status). Real
+  inference path to external llama-server/ggml-rpc workers; when binaries are
+  absent, integration tests use a deterministic fake inference worker and the
+  real-worker path is a documented e2e script.
+- Failover: clear 503, no in-flight silent retry; consistent with Phase 2
+  evidence.
+- `make verify` green; `make test-gateway` green with named tests: auth,
+  routing, placement determinism, 503 fail-closed, audit, metrics,
+  OpenAI response shape.
+- `docs/API.md` with request/response examples and error codes.
+- No "skeleton" language in control-plane docs once true; README update is
+  Parent/E's call.
+
+**Evidence required.** `git diff --stat`, new/updated files, `make verify`
+output, `make test-gateway` output, sample curl results, open risks,
+cross-agent interface needs (auth header name, JSON shapes, ports).
+
+### B — GUI & Operator Surface (P1, owner: Agent B)
+
+**Goal.** Minimal but usable operator dashboard talking to Gateway/control-plane
+APIs: health, nodes, active jobs, plugin status, FL Beta round status
+(read-only or limited controls), basic metrics. Auth integration matching
+Gateway. Build/dev docs. No hard dependency on the AGPL plugin.
+
+**Inputs.** Gateway API contract from Agent A (`docs/API.md`), repo README,
+`docs/PHASE3_FL_BETA.md`.
+
+**Constraints.** No AGPL code; no plugin requirement; no secrets in repo; local
+API-key handling only; vanilla/dependency-light web UI preferred (static assets
+served by Gateway/control-plane or a tiny static server); must work without
+harness scripts.
+
+**Owned paths.** `gui/**`, `docs/GUI.md`, additive `Makefile` targets
+(`gui-build`, `gui-dev`, `test-gui`). Do not edit Gateway/control-plane Go
+code (A), packaging (C), security (D), SDK/docs core (E).
+
+**Deliverable / DoD.** A new user can start the stack and observe cluster
+state via GUI without reading harness scripts. `make verify` green. Include a
+headless smoke test or scripted browser check (screenshot optional but
+useful) proving the dashboard loads and renders mocked/live status.
+
+**Evidence required.** file list, build/run commands, smoke output, screenshot
+path if produced, open risks, cross-agent needs (auth header, endpoints).
+
+### C — Packaging, Install & Distribution (P0, owner: Agent C)
+
+**Goal.** One-command Linux bootstrap; Dockerfile(s) + compose example for core
++ workers (workers documented as external images); Kubernetes/Helm for a
+multi-node demo; versioned binaries; release artifact layout; Phase 5
+clean-room procedure; release notes template; external llama.cpp/GGUF
+dependency docs.
+
+**Inputs.** `PRODUCT_SCOPE.md`, README quickstart, `scripts/`, `control-plane/`,
+`crates/`, `docs/FREEZE.md`, `docs/LICENSING.md`.
+
+**Constraints.** Core by default; `--with-afxd` optional separate plugin after
+checksum/SBOM/license notice. Install must not require author-local paths.
+No model weights bundled. Document macOS/Windows status honestly. Docker
+availability on this host must be checked; if unavailable, state the blocker
+and the smallest unblocking experiment (e.g. `docker build` in CI or a
+podman/rootless path).
+
+**Owned paths.** `deploy/**`, `Dockerfile*`, `docker-compose*.yml`, `k8s/**`
+(or `deploy/k8s`), `install.sh`, `docs/PHASE5_INSTALL.md`,
+`docs/RELEASE_NOTES_TEMPLATE.md`, packaging CI workflow (`package.yml`).
+Do not edit security workflow (D), Gateway Go code (A), GUI (B), SDK/docs (E).
+
+**Deliverable / DoD.** Clean-room doc executed successfully in this environment
+where feasible; fresh install path works without author-local paths;
+`make verify` green. Release artifact layout and signing handoff documented for
+D (signing is D; C produces artifacts/checksums).
+
+**Evidence required.** build/install commands and outputs, container run result
+(if available), clean-room log, artifact list, open risks, exact commands for
+Phase 5 verification.
+
+### D — Security, Supply Chain & Hardening (P1, owner: Agent D)
+
+**Goal.** mTLS plan + implementation hooks Gateway ↔ control plane ↔ workers;
+SBOM generation in CI; signed release process (cosign/sigstore or equivalent);
+fuzzing of bridge contract / critical parsers; key/rotation docs; license/SBOM
+gates; CI gates that fail on AGPL leakage into core.
+
+**Inputs.** `docs/LICENSING.md`, `SECURITY_ROTATION.md`, `bridge/`,
+`control-plane/`, `crates/`, existing `check_core_licenses.py`.
+
+**Constraints.** Apache-2.0 core; plugin AGPL separate; no production WAN
+claims; remote plugin remains post-v1.0/mTLS-only. Signing requires secrets:
+implement a runnable dry-run/pinned-tool path and document secret setup; do not
+committed keys. Fuzz targets must compile and run with a bounded corpus/seed.
+
+**Owned paths.** `security/**`, `scripts/sbom*`, `fuzz/**`,
+`.github/workflows/security.yml`, `docs/PHASE4_SECURITY.md`, updates to
+`SECURITY_ROTATION.md`. Do not edit Gateway Go implementation (A), packaging
+workflow (C), GUI (B), SDK/docs (E). Additive `Makefile` targets
+(`sbom`, `fuzz`, `sign-release` dry-run).
+
+**Deliverable / DoD.** Phase 4 security items have concrete make/CI targets
+and docs; signed release path is runnable in dry-run; `make verify` green;
+fuzz targets compile and execute bounded runs; SBOM generated for core and
+(controlled) plugin path; AGPL gate intact.
+
+**Evidence required.** make/CI target outputs, fuzz run summary, SBOM file
+paths + validation, signing dry-run output, open risks, cross-agent needs
+(artifact names/paths from C, gateway ports from A).
+
+### E — SDKs, Contracts, Docs & FL Polish (P1, owner: Agent E)
+
+**Goal.** Go/Rust/Python/TypeScript SDK packages or thin clients speaking the
+contract + Gateway API; conformance tests against schema/examples/hash
+manifest; operator quickstart; architecture summary for outsiders; clean-room
+companion docs; benchmark docs that refuse false claims; optional small
+controlled bench suite. FL Beta packaging within declared scope only.
+
+**Inputs.** `bridge/` contract v1.0.0, `docs/PHASE3_FL_*`, README, Gateway API
+from A (may be in flight; agree a stable subset and document a mock client).
+
+**Constraints.** Contract v1.0.0 is stable; do not change schema/manifests
+without parent approval. No production throughput/latency claims; no WAN or
+full-model FL. SDKs must be buildable/testable in this environment; if a tool
+is unavailable, use stdlib-only clients and document the limitation.
+
+**Owned paths.** `sdk/{go,rust,python,ts}` (or `clients/`), `docs/SDK.md`,
+`docs/OPERATOR_QUICKSTART.md`, `docs/ARCHITECTURE_OUTSIDER.md`,
+`docs/BENCHMARKS.md`, `docs/CLEAN_ROOM_COMPANION.md`, additive `Makefile`
+targets (`sdk-conformance`, `bench-smoke`). Do not edit Gateway Go (A), GUI
+(B), packaging (C), security (D), or `bridge/` schema without approval.
+
+**Deliverable / DoD.** An external developer can integrate via SDK + docs
+without reading internal harnesses. `make verify` green; conformance tests
+pass; README/phase status updated honestly (or Parent applies docs changes).
+FL Beta remains tiny/LoRA, 2–3 LAN clients, no scope creep.
+
+**Evidence required.** file list, build/test commands and results, conformance
+output, sample usage snippets, open risks, cross-agent needs.
+
+## Coordination protocol
+
+- Parent publishes numbered task cards (above). Sub-agent returns: summary,
+  file list, new/updated make targets, test results, open risks, cross-agent
+  interface needs.
+- Parent resolves conflicts (API shapes, auth model, license boundary).
+- No sub-agent adds AGPL code to core, merges the plugin into the core binary,
+  or claims production WAN/full-model FL.
+- Prefer small reversible PRs aligned to phases; update phase status tables
+  when gates move.
+- Integration gate: Parent runs `make verify`, reviews diffs, resolves
+  interface conflicts, and updates README/PRODUCT_SCOPE/phase docs only with
+  evidence.
+
+## Release checklist (target v1.0.0)
+
+- [x] P0: Gateway/control plane API documented and integration-tested (A)
+      (`make verify`, `make test-gateway`, `gateway_e2e.sh`)
+- [x] P0: clean install + Docker/compose + K8s/Helm demo; clean-room 16 PASS /
+      0 FAIL / 0 SKIP with Gateway included; package-check/gateway-smoke/
+      docker-smoke green (C)
+- [x] P1: GUI operator surface usable with Gateway auth (B; `make test-gui`
+      10/10, screenshots, live proxy); `/api/jobs`/FL-round endpoint additions
+      remain documented gaps
+- [x] P1: mTLS hooks, SBOM, signed release dry-run, fuzz targets, AGPL gate
+      (D; `make security` green)
+- [x] P1: SDKs + conformance + operator/architecture/benchmark docs; clean-room
+      companion (E; `make sdk-conformance` 9/9)
+- [ ] Parent: final clean-tag build, sign/SBOM the final artifact set, rerun
+      clean-room, and publish the readiness report sign-off
+- [ ] Phase 2 and FL Beta gates rerun or explicitly re-documented with current
+      evidence (Parent; prerequisites may be absent)
+- [ ] README/PRODUCT_SCOPE status tables reflect actual state; no marketing
+      overclaims
+- [ ] `make verify` green; release artifacts/checksums/SBOM/signature present
+- [ ] Clean-room fresh-machine install + verified inference (+ optional FL
+      Beta within scope)
+- [ ] Tagged `v1.0.0` release notes and checklist signed off by Parent

@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mohawk Fabric — Operator Dashboard</title>
+  <meta name="description" content="Read-only operator dashboard for Mohawk Fabric Gateway health, nodes, jobs, plugins, FL Beta rounds, and metrics.">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">◈</span>
+      <div class="brand-text">
+        <h1>Mohawk Fabric</h1>
+        <p class="subtitle">Operator dashboard</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <span id="conn-badge" class="pill pill-muted" role="status" aria-live="polite">Connecting…</span>
+      <button id="refresh-btn" class="btn" type="button">Refresh</button>
+
+      <details id="settings" class="settings">
+        <summary class="btn btn-quiet">Settings</summary>
+        <div class="settings-panel">
+          <label for="gateway-url">Gateway URL</label>
+          <input id="gateway-url" type="url" autocomplete="off" spellcheck="false"
+                 placeholder="Blank = same origin (Gateway serves this UI and proxies /api/*)">
+
+          <label for="api-key">API key</label>
+          <div class="key-row">
+            <input id="api-key" type="password" autocomplete="off" spellcheck="false"
+                   placeholder="Paste Gateway API key">
+            <button id="show-key" class="btn btn-quiet" type="button" aria-label="Show API key">Show</button>
+          </div>
+          <p class="hint">The Gateway accepts <code>X-API-Key</code> or <code>Authorization: Bearer &lt;key&gt;</code>.</p>
+
+          <label for="auth-header">Auth header</label>
+          <select id="auth-header">
+            <option value="x-api-key">X-API-Key</option>
+            <option value="bearer">Authorization: Bearer</option>
+          </select>
+
+          <label for="refresh-select">Auto-refresh</label>
+          <select id="refresh-select">
+            <option value="0">Off</option>
+            <option value="5000">5 s</option>
+            <option value="10000" selected>10 s</option>
+            <option value="30000">30 s</option>
+          </select>
+
+          <div class="settings-actions">
+            <button id="save-settings" class="btn btn-primary" type="button">Save &amp; connect</button>
+            <button id="forget-key" class="btn btn-quiet" type="button">Forget key</button>
+          </div>
+          <p class="hint">The key is kept in this tab&rsquo;s session storage only. Never commit it or paste it into a shared terminal.</p>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" role="alert" hidden>
+    <span id="banner-text"></span>
+    <button id="banner-action" class="btn btn-quiet" type="button" hidden>Open settings</button>
+  </div>
+
+  <main id="main">
+    <section class="summary-grid" aria-label="Cluster summary">
+      <article class="card summary-card">
+        <div class="card-head">
+          <h2>Health</h2>
+          <span id="health-status" class="pill pill-muted">—</span>
+        </div>
+        <p id="health-summary" class="summary-text">Checking Gateway…</p>
+        <dl class="facts" id="health-facts">
+          <div><dt>Version</dt><dd id="health-version">—</dd></div>
+          <div><dt>Ready</dt><dd id="health-ready">—</dd></div>
+          <div><dt>Contract</dt><dd id="health-contract">—</dd></div>
+          <div><dt>Mode</dt><dd id="health-mode">—</dd></div>
+        </dl>
+      </article>
+
+      <article class="card summary-card">
+        <div class="card-head">
+          <h2>Fleet</h2>
+          <span id="fleet-summary" class="pill pill-muted">—</span>
+        </div>
+        <p id="fleet-text" class="summary-text">Waiting for node data…</p>
+        <div id="fleet-nodes" class="mini-list"></div>
+      </article>
+
+      <article class="card summary-card">
+        <div class="card-head">
+          <h2>FL Beta</h2>
+          <span id="fl-status" class="pill pill-muted">—</span>
+        </div>
+        <p id="fl-summary" class="summary-text">Waiting for federation status…</p>
+        <dl class="facts">
+          <div><dt>Round</dt><dd id="fl-round">—</dd></div>
+          <div><dt>Progress</dt><dd id="fl-progress">—</dd></div>
+        </dl>
+      </article>
+    </section>
+
+    <section class="panel-grid" aria-label="Operator details">
+      <article class="card" data-panel="nodes">
+        <div class="card-head">
+          <h2>Nodes</h2>
+          <span class="updated" data-updated="nodes"></span>
+          <button class="btn btn-quiet retry" type="button" data-retry="nodes" hidden>Retry</button>
+        </div>
+        <p class="error" data-error="nodes" hidden></p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Node</th>
+                <th scope="col">Status</th>
+                <th scope="col">Transport</th>
+                <th scope="col">Capacity</th>
+                <th scope="col">Address</th>
+                <th scope="col">Checked</th>
+              </tr>
+            </thead>
+            <tbody id="nodes-body">
+              <tr><td colspan="6" class="empty">Loading nodes…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="card" data-panel="jobs">
+        <div class="card-head">
+          <h2 id="jobs-title">Active jobs</h2>
+          <span class="updated" data-updated="jobs"></span>
+          <button class="btn btn-quiet retry" type="button" data-retry="jobs" hidden>Retry</button>
+        </div>
+        <p class="banner-note" id="jobs-note" hidden></p>
+        <p class="error" data-error="jobs" hidden></p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Job / request</th>
+                <th scope="col">Model</th>
+                <th scope="col">Node</th>
+                <th scope="col">Status</th>
+                <th scope="col">Age</th>
+                <th scope="col">Throughput</th>
+                <th scope="col">Detail</th>
+              </tr>
+            </thead>
+            <tbody id="jobs-body">
+              <tr><td colspan="7" class="empty">Loading jobs…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="card" data-panel="plugin">
+        <div class="card-head">
+          <h2>Plugin</h2>
+          <span class="updated" data-updated="plugin"></span>
+          <button class="btn btn-quiet retry" type="button" data-retry="plugin" hidden>Retry</button>
+        </div>
+        <p class="error" data-error="plugin" hidden></p>
+        <div id="plugin-body">
+          <p class="empty">Loading plugin status…</p>
+        </div>
+      </article>
+
+      <article class="card" data-panel="federation">
+        <div class="card-head">
+          <h2>FL Beta round</h2>
+          <span class="updated" data-updated="federation"></span>
+          <button class="btn btn-quiet retry" type="button" data-retry="federation" hidden>Retry</button>
+        </div>
+        <p class="error" data-error="federation" hidden></p>
+        <div id="federation-body">
+          <p class="empty">Loading federation status…</p>
+        </div>
+      </article>
+
+      <article class="card card-wide" data-panel="metrics">
+        <div class="card-head">
+          <h2>Metrics</h2>
+          <span class="updated" data-updated="metrics"></span>
+          <button class="btn btn-quiet retry" type="button" data-retry="metrics" hidden>Retry</button>
+        </div>
+        <p class="error" data-error="metrics" hidden></p>
+        <div class="metrics-toolbar">
+          <span id="metrics-source" class="hint">—</span>
+          <details class="raw">
+            <summary>Raw exposition</summary>
+            <pre id="metrics-raw">—</pre>
+          </details>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th scope="col">Metric</th><th scope="col">Labels</th><th scope="col" class="num">Value</th></tr>
+            </thead>
+            <tbody id="metrics-body">
+              <tr><td colspan="3" class="empty">Loading metrics…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <section class="footer-note">
+      <p>Read-only dashboard. It does not start jobs, create rounds, or call the inference API. The optional AF_XDP plugin is never required; the core runs on ggml-rpc without it.</p>
+    </section>
+  </main>
+
+  <noscript>
+    <p class="banner">This dashboard needs JavaScript enabled to read Gateway status.</p>
+  </noscript>
+
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

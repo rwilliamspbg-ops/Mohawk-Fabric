@@ -1,0 +1,108 @@
+# Optional Gateway (:8000) workload, built from the same core image that
+# contains both mohawk-control-plane and mohawk-gateway (MF_SERVICE selects
+# the binary). NOT part of the default `kubectl apply -f deploy/k8s/` set:
+#
+#   docker build -t mohawk-fabric-control-plane:1.0.0 .
+#   kubectl apply -f deploy/k8s/optional/
+#
+# The Deployment runs the Gateway, the Secret supplies API/admin keys
+# (replace the placeholders before use; keys must be >= 16 characters), and
+# 70-register-worker.yaml registers the mock worker into the Gateway. Workers
+# are the demo mock workers from 40-deployment-workers.yaml: external in real
+# deployments, never model weights, never the AGPL plugin.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mohawk-gateway
+  namespace: mohawk-fabric
+  labels:
+    app.kubernetes.io/name: mohawk-gateway
+    app.kubernetes.io/part-of: mohawk-fabric
+    app.kubernetes.io/version: "1.0.0"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mohawk-gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mohawk-gateway
+        app.kubernetes.io/part-of: mohawk-fabric
+        app.kubernetes.io/version: "1.0.0"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gateway
+          image: mohawk-fabric-control-plane:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          env:
+            - name: MF_SERVICE
+              value: gateway
+            - name: GATEWAY_ADDR
+              value: "0.0.0.0:8000"
+            - name: GATEWAY_API_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: mohawk-gateway-secrets
+                  key: api_key
+            - name: GATEWAY_ADMIN_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: mohawk-gateway-secrets
+                  key: admin_key
+            - name: GATEWAY_CONTROL_PLANE_URL
+              value: http://mohawk-control-plane:8080
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            timeoutSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mohawk-gateway
+  namespace: mohawk-fabric
+  labels:
+    app.kubernetes.io/name: mohawk-gateway
+    app.kubernetes.io/part-of: mohawk-fabric
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: mohawk-gateway
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+      protocol: TCP

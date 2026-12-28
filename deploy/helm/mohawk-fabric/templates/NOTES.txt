@@ -1,0 +1,19 @@
+Mohawk Fabric {{ .Chart.Version }} — Apache-2.0 core control plane + workers.
+
+Installed resources:
+  - {{ include "mohawk-fabric.fullname" . }}-control-plane (Deployment + Service, :8080)
+  - {{ include "mohawk-fabric.fullname" . }}-workers (Deployment + Service, :9000)
+
+Quick check:
+  kubectl -n {{ .Release.Namespace }} get pods,services
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "mohawk-fabric.fullname" . }}-control-plane 8080:8080
+  curl -fsS http://127.0.0.1:8080/health
+  curl -fsS http://127.0.0.1:8080/version
+
+Notes:
+  * Workers are external by design. The default image is the deterministic mock
+    worker (no model weights). Replace it with a pinned llama.cpp server image
+    for real inference.
+  * The AF_XDP plugin is AGPL-3.0, separate, optional, and is not bundled.
+  * Gateway is not installed by this chart; its image/config contract is owned
+    by another workstream (see docs/PHASE5_INSTALL.md).

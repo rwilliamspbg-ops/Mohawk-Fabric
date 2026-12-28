@@ -1,0 +1,27 @@
+# Optional override: use a real, external llama.cpp server instead of the mock.
+#
+#   export LLAMA_SERVER_IMAGE=ghcr.io/ggml-org/llama-server:<pinned-tag>
+#   docker compose -f docker-compose.yml -f docker-compose.external-workers.yml \
+#     --profile external-workers up
+#
+# The image is deliberately not pinned here: llama.cpp release tags move, and a
+# wrong tag would fail at pull time with a misleading error. Pin an immutable
+# tag/digest and record it in your release notes. No model weights are bundled;
+# mount/download the GGUF yourself and pass it to the server as documented in
+# docs/PACKAGING_DEPENDENCIES.md.
+services:
+  llama-server:
+    profiles: ["external-workers"]
+    image: "${LLAMA_SERVER_IMAGE:?set LLAMA_SERVER_IMAGE to a pinned llama.cpp server image}"
+    # Adjust --host/--port and model flags to the image's entrypoint; most
+    # llama.cpp server images serve OpenAI-compatible /v1/chat/completions.
+    command: ["--host", "0.0.0.0", "--port", "8080"]
+    ports:
+      - "127.0.0.1:8081:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped

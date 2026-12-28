@@ -1,0 +1,128 @@
+# Mohawk Fabric v1.0.0 — Docker Compose demo (core + demo mock worker).
+#
+#   docker compose up --build          # control plane :8080 + mock worker :9000 (localhost)
+#   curl -fsS http://127.0.0.1:8080/health
+#   curl -fsS http://127.0.0.1:8080/version
+#
+# Workers are external by design: real workers are llama.cpp/ggml-rpc servers,
+# documented in docs/PACKAGING_DEPENDENCIES.md. The mock worker here is a
+# deterministic OpenAI-shaped stub for plumbing tests and ships no weights.
+# See docker-compose.external-workers.yml for the real-worker override.
+
+name: mohawk-fabric
+
+services:
+  control-plane:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mohawk-fabric-control-plane:${MF_VERSION:-1.0.0}
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      CONTROL_PLANE_ADDR: "0.0.0.0:8080"
+      MF_VERSION: "${MF_VERSION:-1.0.0}"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+  # Demo stub worker. Not a real inference engine; no weights are downloaded.
+  mock-worker:
+    profiles: ["demo"]
+    build:
+      context: ./deploy/mock-worker
+    image: mohawk-fabric-mock-worker:${MF_VERSION:-1.0.0}
+    ports:
+      - "127.0.0.1:9000:9000"
+    environment:
+      MOCK_WORKER_ADDR: "0.0.0.0:9000"
+      MOCK_WORKER_MODEL: "mock-local"
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=2)"
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+# A Gateway (:8000) is part of the v1.0.0 image and is selected with
+# MF_SERVICE=gateway. Enable the edge profile together with demo to get the
+# control plane, the mock worker, the Gateway, and an automatic registration
+# of the mock worker:
+#
+#   docker compose --profile demo --profile edge up --build
+#   curl -fsS -H "X-API-Key: $GATEWAY_API_KEYS" http://127.0.0.1:8000/v1/models
+#
+# GATEWAY_API_KEYS must be a single key of at least 16 characters for this
+# demo (the registration one-shot uses the same value).
+
+  # Gateway edge (:8000) built from the same image (it contains both binaries)
+  # and pointed at the control plane. Enable with --profile edge.
+  gateway:
+    profiles: ["edge"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mohawk-fabric-control-plane:${MF_VERSION:-1.0.0}
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      MF_SERVICE: gateway
+      MF_VERSION: "${MF_VERSION:-1.0.0}"
+      GATEWAY_ADDR: "0.0.0.0:8000"
+      GATEWAY_API_KEYS: ${GATEWAY_API_KEYS:?set GATEWAY_API_KEYS to a >=16 character key}
+      GATEWAY_ADMIN_KEY: ${GATEWAY_ADMIN_KEY:-}
+      GATEWAY_CONTROL_PLANE_URL: http://control-plane:8080
+    depends_on:
+      control-plane:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+  # One-shot: register the demo mock worker into the Gateway. Requires the
+  # mock-worker service (profile demo) and the gateway (profile edge).
+  register-worker:
+    profiles: ["edge"]
+    image: mohawk-fabric-control-plane:${MF_VERSION:-1.0.0}
+    depends_on:
+      gateway:
+        condition: service_healthy
+      mock-worker:
+        condition: service_healthy
+    environment:
+      GATEWAY_API_KEYS: ${GATEWAY_API_KEYS:?set GATEWAY_API_KEYS}
+      GATEWAY_ADMIN_KEY: ${GATEWAY_ADMIN_KEY:-}
+      GATEWAY_URL: http://gateway:8000
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        node='{"schema":"mohawk.node_manifest","node_id":"mock-local","url":"http://mock-worker:9000","capabilities":{"os":"linux","arch":"amd64","cpu_cores":2,"ram_bytes":2000000000,"transports":["ggml-rpc"],"max_layers":8,"max_model_bytes":1000000000}}'
+        model='{"model_id":"mock-local","model_digest":"sha256:1111111111111111111111111111111111111111111111111111111111111111","total_layers":8,"weight_bytes":1000000}'
+        curl -fsS -X POST "$$GATEWAY_URL/api/nodes" \
+          -H "X-API-Key: $$GATEWAY_API_KEYS" \
+          -H "X-Admin-Key: $$GATEWAY_ADMIN_KEY" \
+          -H 'Content-Type: application/json' -d "$$node" >/dev/null
+        curl -fsS -X POST "$$GATEWAY_URL/api/models" \
+          -H "X-API-Key: $$GATEWAY_API_KEYS" \
+          -H "X-Admin-Key: $$GATEWAY_ADMIN_KEY" \
+          -H 'Content-Type: application/json' -d "$$model" >/dev/null
+        echo "registered mock-local with the Gateway"

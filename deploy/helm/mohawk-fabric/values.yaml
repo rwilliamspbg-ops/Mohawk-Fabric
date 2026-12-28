@@ -1,0 +1,91 @@
+# Default values for the Mohawk Fabric Helm chart.
+#
+# The control plane is Apache-2.0. Workers are external by default: the demo
+# uses the mock worker (deterministic OpenAI-shaped stub, no weights). Set
+# workers.image.repository to a real llama.cpp server image for a real cluster.
+#
+# Gateway is disabled by default because its image/config contract is owned by
+# another workstream. Enable only after that contract is published.
+
+name: mohawk-fabric
+replicaCountControlPlane: 1
+replicaCountWorkers: 3
+
+controlPlane:
+  image:
+    repository: mohawk-fabric-control-plane
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  addr: "0.0.0.0:8080"
+  service:
+    type: ClusterIP
+    port: 8080
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+workers:
+  image:
+    repository: mohawk-fabric-mock-worker
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  addr: "0.0.0.0:9000"
+  model: "mock-local"
+  service:
+    type: ClusterIP
+    port: 9000
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+
+gateway:
+  enabled: false
+  image:
+    repository: mohawk-fabric-gateway
+    tag: "1.0.0"
+    pullPolicy: IfNotPresent
+  addr: "0.0.0.0:8000"
+  service:
+    port: 8000
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+ingress:
+  enabled: false
+  className: ""
+  hosts:
+    - host: mohawk-fabric.local
+      paths:
+        - path: /
+          pathType: Prefix
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+serviceAccount:
+  create: true
+  name: ""
