@@ -1,15 +1,23 @@
 package federation
 
 import (
+	"bytes"
+	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"mohawk-fabric/control-plane/internal/flagg"
 )
@@ -74,7 +82,9 @@ func mustStart(t *testing.T, coordinator *Coordinator, id string, participants [
 		Dimension:    dimension,
 		F:            f,
 		M:            m,
-		AdapterShape: json.RawMessage(`{"a":[2,2],"b":[1,2]}`),
+		// Keep the B shape consistent with the vector length: the flattened
+		// adapter_shape.b product must equal dimension.
+		AdapterShape: json.RawMessage(fmt.Sprintf(`{"a":[2,2],"b":[1,%d]}`, dimension)),
 	})
 	if err != nil {
 		t.Fatalf("StartRound(%q): %v", id, err)
@@ -1063,4 +1073,923 @@ func TestConcurrentUpdates(t *testing.T) {
 			t.Errorf("round = %s accepted=%d, want running/1", round.Status, round.Accepted)
 		}
 	})
+}
+
+// ---------------------------------------------------------------------------
+// adapter_a: storage, shape validation, and artifact inclusion
+// ---------------------------------------------------------------------------
+
+func mustJSON(t *testing.T, value any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("marshal %v: %v", value, err)
+	}
+	return raw
+}
+
+func testMatrix(rows, cols int, start float64) [][]float64 {
+	matrix := make([][]float64, rows)
+	for i := range matrix {
+		matrix[i] = make([]float64, cols)
+		for j := range matrix[i] {
+			matrix[i][j] = start + float64(i*cols+j)/17.0
+		}
+	}
+	return matrix
+}
+
+func adapterARaw(t *testing.T, matrix [][]float64) json.RawMessage {
+	t.Helper()
+	return json.RawMessage(mustJSON(t, matrix))
+}
+
+func makeVector(dim int, base float64) []float64 {
+	vector := make([]float64, dim)
+	for i := range vector {
+		vector[i] = base + float64(i)/1000.0
+	}
+	return vector
+}
+
+func startWithAdapterA(t *testing.T, coordinator *Coordinator, roundID string, adapterA [][]float64) *Round {
+	t.Helper()
+	round, err := coordinator.StartRound(StartRoundRequest{
+		RoundID:      roundID,
+		Participants: []string{"c1", "c2", "c3"},
+		Strategy:     string(StrategyFedAvg),
+		BaseModel:    "tests/fixtures/fl-tiny-llama",
+		Dimension:    64,
+		AdapterShape: json.RawMessage(`{"a":[4,16],"b":[16,4]}`),
+		AdapterA:     adapterARaw(t, adapterA),
+	})
+	if err != nil {
+		t.Fatalf("StartRound(%q): %v", roundID, err)
+	}
+	return round
+}
+
+func submitVectorsFor(t *testing.T, coordinator *Coordinator, roundID string, participants []string, vectors [][]float64) {
+	t.Helper()
+	if err := submitVectorsForErr(coordinator, roundID, participants, vectors); err != nil {
+		t.Fatalf("%v", err)
+	}
+}
+
+func submitVectorsForErr(coordinator *Coordinator, roundID string, participants []string, vectors [][]float64) error {
+	if len(participants) != len(vectors) {
+		return fmt.Errorf("participants/vectors length mismatch: %d/%d", len(participants), len(vectors))
+	}
+	for index, clientID := range participants {
+		if _, err := coordinator.SubmitUpdate(roundID, SubmitUpdateRequest{
+			ClientID: clientID,
+			Vector:   vectors[index],
+			Digest:   Digest(vectors[index]),
+		}); err != nil {
+			return fmt.Errorf("submit %s: %w", clientID, err)
+		}
+	}
+	return nil
+}
+
+func TestAdapterAInRoundAndArtifact(t *testing.T) {
+	coordinator := NewCoordinator()
+	adapterA := testMatrix(4, 16, 0.5)
+	adapterShape := json.RawMessage(`{"a":[4,16],"b":[16,4]}`)
+	wantAdapterA := adapterARaw(t, adapterA)
+
+	round, err := coordinator.StartRound(StartRoundRequest{
+		RoundID:      "real-001",
+		Participants: []string{"c1", "c2", "c3"},
+		Strategy:     string(StrategyFedAvg),
+		BaseModel:    "tests/fixtures/fl-tiny-llama",
+		Dimension:    64,
+		AdapterShape: adapterShape,
+		AdapterA:     wantAdapterA,
+	})
+	if err != nil {
+		t.Fatalf("StartRound: %v", err)
+	}
+	if string(round.AdapterA) != string(wantAdapterA) {
+		t.Errorf("round adapter_a = %s, want %s", round.AdapterA, wantAdapterA)
+	}
+	if !equalJSONRaw(round.AdapterShape, adapterShape) {
+		t.Errorf("round adapter_shape = %s, want %s", round.AdapterShape, adapterShape)
+	}
+
+	vectors := [][]float64{makeVector(64, 0.01), makeVector(64, -0.02), makeVector(64, 0.03)}
+	submitVectorsFor(t, coordinator, "real-001", []string{"c1", "c2", "c3"}, vectors)
+
+	completed, err := coordinator.CompleteRound("real-001")
+	if err != nil {
+		t.Fatalf("CompleteRound: %v", err)
+	}
+	want := make([]float64, 64)
+	for j := range want {
+		for _, vector := range vectors {
+			want[j] += vector[j]
+		}
+		want[j] /= 3
+	}
+	if !equalFloatSlices(completed.Aggregate, want) {
+		t.Errorf("aggregate does not equal the FedAvg mean")
+	}
+
+	artifact, err := coordinator.PublishRound("real-001")
+	if err != nil {
+		t.Fatalf("PublishRound: %v", err)
+	}
+	if string(artifact.AdapterA) != string(wantAdapterA) {
+		t.Errorf("artifact adapter_a = %s, want %s", artifact.AdapterA, wantAdapterA)
+	}
+	if !equalFloatSlices(artifact.Vector, want) {
+		t.Errorf("artifact vector does not equal the aggregate")
+	}
+	if artifact.Digest != Digest(want) {
+		t.Errorf("artifact digest = %s, want %s", artifact.Digest, Digest(want))
+	}
+
+	got, err := coordinator.GetRound("real-001")
+	if err != nil {
+		t.Fatalf("GetRound: %v", err)
+	}
+	if string(got.AdapterA) != string(wantAdapterA) {
+		t.Errorf("GET round adapter_a = %s, want %s", got.AdapterA, wantAdapterA)
+	}
+	if got.Artifact == nil || string(got.Artifact.AdapterA) != string(wantAdapterA) {
+		t.Fatalf("GET round artifact adapter_a missing/different")
+	}
+	if !equalFloatSlices(got.Artifact.Vector, want) || got.Artifact.Digest != artifact.Digest {
+		t.Errorf("GET round artifact vector/digest mismatch")
+	}
+
+	// JSON round-trips keep adapter_a in both the round and the artifact.
+	encoded := mustJSON(t, got)
+	var decoded Round
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatalf("unmarshal round: %v", err)
+	}
+	if string(decoded.AdapterA) != string(wantAdapterA) {
+		t.Errorf("JSON round-trip lost round adapter_a: %s", decoded.AdapterA)
+	}
+	if decoded.Artifact == nil || string(decoded.Artifact.AdapterA) != string(wantAdapterA) {
+		t.Errorf("JSON round-trip lost artifact adapter_a")
+	}
+	if !bytes.Contains(encoded, []byte(`"adapter_a"`)) {
+		t.Errorf("encoded round does not contain adapter_a")
+	}
+}
+
+func TestAdapterARejections(t *testing.T) {
+	cases := []struct {
+		name         string
+		adapterA     json.RawMessage
+		adapterShape json.RawMessage
+	}{
+		{"row count mismatch", json.RawMessage(`[[1,2,3]]`), json.RawMessage(`{"a":[4,16],"b":[16,4]}`)},
+		{"column count mismatch", json.RawMessage(`[[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]]`), json.RawMessage(`{"a":[4,16],"b":[16,4]}`)},
+		{"non rectangular", json.RawMessage(`[[1,2,3],[4,5]]`), json.RawMessage(`{"a":[2,3],"b":[3,2]}`)},
+		{"flat instead of nested", json.RawMessage(`[1,2,3]`), json.RawMessage(`{"a":[1,3],"b":[3,1]}`)},
+		{"empty row", json.RawMessage(`[[]]`), json.RawMessage(`{"a":[1,1],"b":[1,1]}`)},
+		{"missing adapter_shape.a", json.RawMessage(`[[1,2]]`), json.RawMessage(`{"b":[2,1]}`)},
+		{"adapter_shape null", json.RawMessage(`[[1,2]]`), json.RawMessage(`null`)},
+		{"adapter_shape not object", json.RawMessage(`[[1,2]]`), json.RawMessage(`[2,2]`)},
+		{"non positive shape dim", json.RawMessage(`[[1,2]]`), json.RawMessage(`{"a":[0,2],"b":[2,0]}`)},
+		{"non integral shape dim", json.RawMessage(`[[1,2]]`), json.RawMessage(`{"a":[2.5,2],"b":[2,2.5]}`)},
+		{"NaN in adapter_a", json.RawMessage(`[[1,NaN]]`), json.RawMessage(`{"a":[1,2],"b":[2,1]}`)},
+		{"Infinity in adapter_a", json.RawMessage(`[[1,Infinity]]`), json.RawMessage(`{"a":[1,2],"b":[2,1]}`)},
+		{"out of range number", json.RawMessage(`[[1e400]]`), json.RawMessage(`{"a":[1,1],"b":[1,1]}`)},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			coordinator := NewCoordinator()
+			_, err := coordinator.StartRound(StartRoundRequest{
+				RoundID:      "bad",
+				Participants: []string{"c1", "c2"},
+				Strategy:     string(StrategyFedAvg),
+				BaseModel:    "b",
+				Dimension:    2,
+				AdapterShape: tc.adapterShape,
+				AdapterA:     tc.adapterA,
+			})
+			assertAPIError(t, err, 400, CodeInvalidRequest)
+			if _, err := coordinator.GetRound("bad"); err == nil {
+				t.Error("invalid start_round created a round")
+			}
+		})
+	}
+}
+
+func TestDimensionMustMatchAdapterBProduct(t *testing.T) {
+	coordinator := NewCoordinator()
+	start := func(roundID string, dimension int, shape, adapterA json.RawMessage) error {
+		_, err := coordinator.StartRound(StartRoundRequest{
+			RoundID:      roundID,
+			Participants: []string{"c1", "c2"},
+			Strategy:     string(StrategyFedAvg),
+			BaseModel:    "b",
+			Dimension:    dimension,
+			AdapterShape: shape,
+			AdapterA:     adapterA,
+		})
+		return err
+	}
+	if err := start("dim-ok", 64, json.RawMessage(`{"a":[4,16],"b":[16,4]}`), adapterARaw(t, testMatrix(4, 16, 0))); err != nil {
+		t.Errorf("consistent 64-dim shape rejected: %v", err)
+	}
+	err := start("dim-mismatch", 32, json.RawMessage(`{"a":[4,16],"b":[16,4]}`), adapterARaw(t, testMatrix(4, 16, 0)))
+	assertAPIError(t, err, 400, CodeInvalidRequest)
+	if err != nil && !strings.Contains(err.Error(), "flattened") {
+		t.Errorf("dimension mismatch error = %v, want a flattened-shape message", err)
+	}
+	// A shape without b is invalid (the contract's shape always has both tensors).
+	if err := start("dim-no-b", 4, json.RawMessage(`{"a":[2,2]}`), adapterARaw(t, testMatrix(2, 2, 0))); err == nil {
+		t.Errorf("adapter_shape without b accepted")
+	}
+}
+
+func TestAdapterAAcceptedWithExtraShapeKeys(t *testing.T) {
+	coordinator := NewCoordinator()
+	adapterA := testMatrix(2, 2, 1.0)
+	round, err := coordinator.StartRound(StartRoundRequest{
+		RoundID:      "extra-shape",
+		Participants: []string{"c1", "c2"},
+		Strategy:     string(StrategyFedAvg),
+		BaseModel:    "b",
+		Dimension:    4,
+		AdapterShape: json.RawMessage(`{"a":[2,2],"b":[2,2],"extra":[1,1]}`),
+		AdapterA:     adapterARaw(t, adapterA),
+	})
+	if err != nil {
+		t.Fatalf("StartRound with extra adapter_shape keys: %v", err)
+	}
+	if string(round.AdapterA) != string(adapterARaw(t, adapterA)) {
+		t.Errorf("round adapter_a = %s, want %s", round.AdapterA, adapterARaw(t, adapterA))
+	}
+}
+
+func TestAdapterAOmmittedWhenNotProvided(t *testing.T) {
+	// The 2D harness sends adapter_shape but no adapter_a: the round and the
+	// published artifact must omit adapter_a entirely.
+	coordinator := NewCoordinator()
+	round, err := coordinator.StartRound(StartRoundRequest{
+		RoundID:      "r2d",
+		Participants: []string{"c1", "c2"},
+		Strategy:     string(StrategyFedAvg),
+		BaseModel:    "tiny-lora-v0",
+		Dimension:    2,
+		AdapterShape: json.RawMessage(`{"a":[2,2],"b":[1,2]}`),
+	})
+	if err != nil {
+		t.Fatalf("StartRound: %v", err)
+	}
+	if round.AdapterA != nil {
+		t.Errorf("round adapter_a = %s, want omitted/null", round.AdapterA)
+	}
+	submitVectorsFor(t, coordinator, "r2d", []string{"c1", "c2"}, [][]float64{{0.5, -0.25}, {1.5, 0.75}})
+	if _, err := coordinator.CompleteRound("r2d"); err != nil {
+		t.Fatalf("CompleteRound: %v", err)
+	}
+	artifact, err := coordinator.PublishRound("r2d")
+	if err != nil {
+		t.Fatalf("PublishRound: %v", err)
+	}
+	if artifact.AdapterA != nil {
+		t.Errorf("artifact adapter_a = %s, want omitted", artifact.AdapterA)
+	}
+	if bytes.Contains(mustJSON(t, artifact), []byte(`"adapter_a"`)) {
+		t.Errorf("artifact JSON contains adapter_a for a 2D round: %s", mustJSON(t, artifact))
+	}
+
+	// And the published artifact has exactly the documented 2D key set.
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(mustJSON(t, artifact), &keys); err != nil {
+		t.Fatalf("unmarshal artifact: %v", err)
+	}
+	wantKeys := map[string]struct{}{
+		"schema": {}, "round_id": {}, "strategy": {}, "base_model": {}, "dimension": {},
+		"adapter_shape": {}, "selected": {}, "vector": {}, "digest": {}, "created_at": {},
+	}
+	if len(keys) != len(wantKeys) {
+		t.Errorf("artifact keys = %v, want exactly the 10 documented 2D keys", sortedKeyStrings(keys))
+	}
+	for key := range wantKeys {
+		if _, ok := keys[key]; !ok {
+			t.Errorf("artifact missing key %q", key)
+		}
+	}
+	for key := range keys {
+		if _, ok := wantKeys[key]; !ok {
+			t.Errorf("artifact has unexpected key %q", key)
+		}
+	}
+}
+
+func sortedKeyStrings(object map[string]json.RawMessage) []string {
+	keys := make([]string, 0, len(object))
+	for key := range object {
+		keys = append(keys, key)
+	}
+	// Deterministic failure output only.
+	for i := 0; i < len(keys); i++ {
+		for j := i + 1; j < len(keys); j++ {
+			if keys[j] < keys[i] {
+				keys[i], keys[j] = keys[j], keys[i]
+			}
+		}
+	}
+	return keys
+}
+
+// ---------------------------------------------------------------------------
+// Persistence (FL_STATE_DIR): restart, atomic writes, permissions, corrupt state
+// ---------------------------------------------------------------------------
+
+func newPersistentCoordinator(t *testing.T, key []byte) (*Coordinator, string) {
+	t.Helper()
+	dir := t.TempDir()
+	coordinator, err := NewCoordinatorWithOptions(Options{StateDir: dir, ArtifactKey: key})
+	if err != nil {
+		t.Fatalf("NewCoordinatorWithOptions: %v", err)
+	}
+	return coordinator, dir
+}
+
+func stateFilePath(dir string) string {
+	return filepath.Join(dir, stateFileName)
+}
+
+func assertNoTempStateFiles(t *testing.T, dir string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read state dir: %v", err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".state-") && strings.HasSuffix(entry.Name(), ".tmp") {
+			t.Errorf("leftover temp state file %q", entry.Name())
+		}
+	}
+}
+
+func TestPersistenceRestartPublishedRoundSurvives(t *testing.T) {
+	key := []byte("persist-key")
+	coordinator, dir := newPersistentCoordinator(t, key)
+	adapterA := testMatrix(4, 16, 0.25)
+	startWithAdapterA(t, coordinator, "persist-001", adapterA)
+
+	vectors := [][]float64{makeVector(64, 0.1), makeVector(64, -0.1), makeVector(64, 0.2)}
+	submitVectorsFor(t, coordinator, "persist-001", []string{"c1", "c2", "c3"}, vectors)
+	if _, err := coordinator.CompleteRound("persist-001"); err != nil {
+		t.Fatalf("CompleteRound: %v", err)
+	}
+	published, err := coordinator.PublishRound("persist-001")
+	if err != nil {
+		t.Fatalf("PublishRound: %v", err)
+	}
+
+	// State file: permissions, atomicity leftovers, schema, and content.
+	info, err := os.Stat(stateFilePath(dir))
+	if err != nil {
+		t.Fatalf("stat state file: %v", err)
+	}
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Errorf("state file mode = %o, want 0600", mode)
+	}
+	dirInfo, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("stat state dir: %v", err)
+	}
+	if mode := dirInfo.Mode().Perm(); mode != 0o700 {
+		t.Errorf("state dir mode = %o, want 0700", mode)
+	}
+	assertNoTempStateFiles(t, dir)
+
+	raw, err := os.ReadFile(stateFilePath(dir))
+	if err != nil {
+		t.Fatalf("read state: %v", err)
+	}
+	var stored stateFile
+	if err := json.Unmarshal(raw, &stored); err != nil {
+		t.Fatalf("state file is not valid JSON: %v", err)
+	}
+	if stored.Schema != stateSchema || stored.Version != stateVersion {
+		t.Errorf("state schema/version = %q/%d, want %q/%d", stored.Schema, stored.Version, stateSchema, stateVersion)
+	}
+	if len(stored.Rounds) != 1 || stored.Rounds[0].Status != string(StatusPublished) {
+		t.Fatalf("stored rounds = %d, want one published round", len(stored.Rounds))
+	}
+	if !equalJSONRaw(stored.Rounds[0].AdapterA, published.AdapterA) {
+		t.Errorf("stored adapter_a does not match the published artifact")
+	}
+
+	// Restart with the same state dir and key: the running/published round and
+	// its signature must survive byte-for-byte.
+	reloaded, err := NewCoordinatorWithOptions(Options{StateDir: dir, ArtifactKey: key})
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	got, err := reloaded.GetRound("persist-001")
+	if err != nil {
+		t.Fatalf("GET round after restart: %v", err)
+	}
+	if got.Status != StatusPublished {
+		t.Errorf("status after restart = %s, want published", got.Status)
+	}
+	if string(got.AdapterA) != string(published.AdapterA) {
+		t.Errorf("adapter_a did not survive restart")
+	}
+	if got.Artifact == nil {
+		t.Fatalf("artifact missing after restart")
+	}
+	if string(got.Artifact.AdapterA) != string(published.AdapterA) {
+		t.Errorf("artifact adapter_a did not survive restart")
+	}
+	if !equalFloatSlices(got.Artifact.Vector, published.Vector) || got.Artifact.Digest != published.Digest {
+		t.Errorf("artifact vector/digest did not survive restart")
+	}
+	if got.Artifact.Signature != published.Signature ||
+		got.Artifact.KeyID != published.KeyID ||
+		got.Artifact.SignaturePayload != published.SignaturePayload {
+		t.Errorf("signature fields did not survive restart")
+	}
+	if !got.Artifact.CreatedAt.Equal(published.CreatedAt) {
+		t.Errorf("created_at did not survive restart: %s != %s", got.Artifact.CreatedAt, published.CreatedAt)
+	}
+	if err := verifyArtifactSignature(got.Artifact, key); err != nil {
+		t.Errorf("reloaded artifact signature is invalid: %v", err)
+	}
+	// Re-publishing after restart must still be rejected.
+	if _, err := reloaded.PublishRound("persist-001"); err == nil {
+		t.Errorf("re-publish after restart succeeded, want 409")
+	} else if apiErr, ok := err.(*APIError); !ok || apiErr.Status != 409 {
+		t.Errorf("re-publish error = %v, want 409", err)
+	}
+}
+
+func TestPersistenceRestartRunningRoundSurvives(t *testing.T) {
+	coordinator, dir := newPersistentCoordinator(t, nil)
+	adapterA := testMatrix(4, 16, 3.0)
+	startWithAdapterA(t, coordinator, "running-001", adapterA)
+
+	first := makeVector(64, 0.5)
+	if _, err := coordinator.SubmitUpdate("running-001", SubmitUpdateRequest{
+		ClientID: "c1", Vector: first, Digest: Digest(first),
+	}); err != nil {
+		t.Fatalf("submit c1: %v", err)
+	}
+
+	reloaded, err := NewCoordinatorWithOptions(Options{StateDir: dir})
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	got, err := reloaded.GetRound("running-001")
+	if err != nil {
+		t.Fatalf("GET running round after restart: %v", err)
+	}
+	if got.Status != StatusRunning || got.Accepted != 1 {
+		t.Errorf("after restart: status=%s accepted=%d, want running/1", got.Status, got.Accepted)
+	}
+	if string(got.AdapterA) != string(adapterARaw(t, adapterA)) {
+		t.Errorf("adapter_a did not survive restart")
+	}
+
+	second := makeVector(64, -0.5)
+	third := makeVector(64, 1.5)
+	submitVectorsFor(t, reloaded, "running-001", []string{"c2", "c3"}, [][]float64{second, third})
+	completed, err := reloaded.CompleteRound("running-001")
+	if err != nil {
+		t.Fatalf("CompleteRound after restart: %v", err)
+	}
+	want := make([]float64, 64)
+	for _, vector := range [][]float64{first, second, third} {
+		for j := range want {
+			want[j] += vector[j]
+		}
+	}
+	for j := range want {
+		want[j] /= 3
+	}
+	if !equalFloatSlices(completed.Aggregate, want) {
+		t.Errorf("aggregate after restart = %v, want %v", completed.Aggregate, want)
+	}
+	artifact, err := reloaded.PublishRound("running-001")
+	if err != nil {
+		t.Fatalf("PublishRound after restart: %v", err)
+	}
+	if !equalFloatSlices(artifact.Vector, want) || artifact.Digest != Digest(want) {
+		t.Errorf("published artifact after restart is wrong")
+	}
+
+	// A fresh reload sees the published result too.
+	reloaded2, err := NewCoordinatorWithOptions(Options{StateDir: dir})
+	if err != nil {
+		t.Fatalf("reload 2: %v", err)
+	}
+	final, err := reloaded2.GetRound("running-001")
+	if err != nil {
+		t.Fatalf("GET after second restart: %v", err)
+	}
+	if final.Status != StatusPublished || final.Artifact == nil || !equalFloatSlices(final.Artifact.Vector, want) {
+		t.Errorf("round after second restart = %+v, want published with the right aggregate", final.Status)
+	}
+}
+
+func TestPersistenceConcurrentRounds(t *testing.T) {
+	const roundCount = 6
+	coordinator, dir := newPersistentCoordinator(t, []byte("concurrency-key"))
+	type outcome struct {
+		id  string
+		err error
+	}
+	outcomes := make(chan outcome, roundCount)
+	var wg sync.WaitGroup
+	for index := 0; index < roundCount; index++ {
+		wg.Add(1)
+		go func(index int) {
+			defer wg.Done()
+			roundID := fmt.Sprintf("conc-%02d", index)
+			adapterA := testMatrix(2, 2, float64(index))
+			if _, err := coordinator.StartRound(StartRoundRequest{
+				RoundID:      roundID,
+				Participants: []string{"c1", "c2"},
+				Strategy:     string(StrategyFedAvg),
+				BaseModel:    "b",
+				Dimension:    4,
+				AdapterShape: json.RawMessage(`{"a":[2,2],"b":[2,2]}`),
+				AdapterA:     adapterARaw(t, adapterA),
+			}); err != nil {
+				outcomes <- outcome{roundID, err}
+				return
+			}
+			vectors := [][]float64{makeVector(4, float64(index)), makeVector(4, -float64(index))}
+			if err := submitVectorsForErr(coordinator, roundID, []string{"c1", "c2"}, vectors); err != nil {
+				outcomes <- outcome{roundID, err}
+				return
+			}
+			if _, err := coordinator.CompleteRound(roundID); err != nil {
+				outcomes <- outcome{roundID, err}
+				return
+			}
+			if _, err := coordinator.PublishRound(roundID); err != nil {
+				outcomes <- outcome{roundID, err}
+				return
+			}
+			outcomes <- outcome{roundID, nil}
+		}(index)
+	}
+	wg.Wait()
+	close(outcomes)
+	for result := range outcomes {
+		if result.err != nil {
+			t.Errorf("round %s: %v", result.id, result.err)
+		}
+	}
+
+	reloaded, err := NewCoordinatorWithOptions(Options{StateDir: dir, ArtifactKey: []byte("concurrency-key")})
+	if err != nil {
+		t.Fatalf("reload after concurrent writes: %v", err)
+	}
+	for index := 0; index < roundCount; index++ {
+		roundID := fmt.Sprintf("conc-%02d", index)
+		round, err := reloaded.GetRound(roundID)
+		if err != nil {
+			t.Errorf("GET %s after restart: %v", roundID, err)
+			continue
+		}
+		if round.Status != StatusPublished || round.Artifact == nil {
+			t.Errorf("%s after restart = %s with artifact %v, want published", roundID, round.Status, round.Artifact != nil)
+		}
+	}
+	assertNoTempStateFiles(t, dir)
+
+	raw, err := os.ReadFile(stateFilePath(dir))
+	if err != nil {
+		t.Fatalf("read state: %v", err)
+	}
+	var stored stateFile
+	if err := json.Unmarshal(raw, &stored); err != nil {
+		t.Fatalf("state file is not valid JSON after concurrent writes: %v", err)
+	}
+	if len(stored.Rounds) != roundCount {
+		t.Errorf("state has %d rounds, want %d", len(stored.Rounds), roundCount)
+	}
+}
+
+func TestCorruptStateFailsClosed(t *testing.T) {
+	key := []byte("corrupt-key")
+	coordinator, dir := newPersistentCoordinator(t, key)
+	startWithAdapterA(t, coordinator, "corrupt-001", testMatrix(4, 16, 0.125))
+	submitVectorsFor(t, coordinator, "corrupt-001", []string{"c1", "c2", "c3"},
+		[][]float64{makeVector(64, 0.1), makeVector(64, -0.2), makeVector(64, 0.3)})
+	if _, err := coordinator.CompleteRound("corrupt-001"); err != nil {
+		t.Fatalf("CompleteRound: %v", err)
+	}
+	if _, err := coordinator.PublishRound("corrupt-001"); err != nil {
+		t.Fatalf("PublishRound: %v", err)
+	}
+
+	path := stateFilePath(dir)
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read state: %v", err)
+	}
+	reload := func(mutate func(*stateFile)) error {
+		var state stateFile
+		if err := json.Unmarshal(original, &state); err != nil {
+			t.Fatalf("seed state: %v", err)
+		}
+		if mutate != nil {
+			mutate(&state)
+		}
+		encoded, err := json.Marshal(state)
+		if err != nil {
+			t.Fatalf("marshal mutated state: %v", err)
+		}
+		if err := os.WriteFile(path, encoded, 0o600); err != nil {
+			t.Fatalf("write mutated state: %v", err)
+		}
+		_, loadErr := NewCoordinatorWithOptions(Options{StateDir: dir, ArtifactKey: key})
+		return loadErr
+	}
+	reloadRaw := func(content string) error {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatalf("write raw state: %v", err)
+		}
+		_, loadErr := NewCoordinatorWithOptions(Options{StateDir: dir, ArtifactKey: key})
+		return loadErr
+	}
+
+	cases := []struct {
+		name string
+		load func() error
+		want string
+	}{
+		{"invalid JSON", func() error { return reloadRaw("{ not json") }, "corrupt"},
+		{"empty state file", func() error { return reloadRaw("") }, "corrupt"},
+		{"not an object", func() error { return reloadRaw(`[]`) }, "parse state"},
+		{"wrong schema", func() error {
+			return reload(func(state *stateFile) { state.Schema = "something.else" })
+		}, "schema"},
+		{"wrong version", func() error {
+			return reload(func(state *stateFile) { state.Version = 999 })
+		}, "version"},
+		{"unknown status", func() error {
+			return reload(func(state *stateFile) { state.Rounds[0].Status = "bogus" })
+		}, "unknown status"},
+		{"planned round with updates", func() error {
+			return reload(func(state *stateFile) { state.Rounds[0].Status = string(StatusPlanned) })
+		}, "planned round must not contain updates"},
+		{"running round missing update", func() error {
+			return reload(func(state *stateFile) {
+				state.Rounds[0].Status = string(StatusAggregated)
+				delete(state.Rounds[0].Updates, "c3")
+			})
+		}, "missing update"},
+		{"unknown update client", func() error {
+			return reload(func(state *stateFile) {
+				state.Rounds[0].Updates["c9"] = []float64{0, 0, 0, 0}
+			})
+		}, "unknown client"},
+		{"stale aggregate digest", func() error {
+			return reload(func(state *stateFile) { state.Rounds[0].AggregateDigest = "sha256:" + strings.Repeat("0", 64) })
+		}, "aggregate digest does not match"},
+		{"published without artifact", func() error {
+			return reload(func(state *stateFile) { state.Rounds[0].Artifact = nil })
+		}, "no artifact"},
+		{"aggregated with artifact", func() error {
+			return reload(func(state *stateFile) { state.Rounds[0].Status = string(StatusAggregated) })
+		}, "must not contain an artifact"},
+		{"tampered artifact digest", func() error {
+			return reload(func(state *stateFile) { state.Rounds[0].Artifact.Vector[0] += 1 })
+		}, "artifact digest does not match"},
+		{"tampered artifact signature", func() error {
+			return reload(func(state *stateFile) { state.Rounds[0].Artifact.Signature = strings.Repeat("0", 64) })
+		}, "signature"},
+		{"tampered signed created_at", func() error {
+			return reload(func(state *stateFile) {
+				state.Rounds[0].Artifact.CreatedAt = state.Rounds[0].Artifact.CreatedAt.Add(time.Second)
+			})
+		}, "signature"},
+		{"tampered adapter_a", func() error {
+			return reload(func(state *stateFile) { state.Rounds[0].AdapterA = json.RawMessage(`[[1,2,3]]`) })
+		}, "adapter_a has shape"},
+		{"signed artifact without key", func() error {
+			_, err := NewCoordinatorWithOptions(Options{StateDir: dir})
+			return err
+		}, "FL_ARTIFACT_KEY is not configured"},
+		{"wrong signing key", func() error {
+			_, err := NewCoordinatorWithOptions(Options{StateDir: dir, ArtifactKey: []byte("wrong-key")})
+			return err
+		}, "key_id"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Restore the valid state before each case.
+			if err := os.WriteFile(path, original, 0o600); err != nil {
+				t.Fatalf("restore state: %v", err)
+			}
+			err := tc.load()
+			if err == nil {
+				t.Fatalf("expected a startup error, got nil")
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error = %v, want substring %q", err, tc.want)
+			}
+			if !strings.Contains(err.Error(), "state") {
+				t.Errorf("error = %v, want it to name the state file", err)
+			}
+		})
+	}
+
+	// The valid state must still load after all the corrupt cases.
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatalf("restore state: %v", err)
+	}
+	if _, err := NewCoordinatorWithOptions(Options{StateDir: dir, ArtifactKey: key}); err != nil {
+		t.Errorf("valid state failed to reload after corrupt cases: %v", err)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Artifact signing (FL_ARTIFACT_KEY)
+// ---------------------------------------------------------------------------
+
+func TestArtifactSigningAndTamperDetection(t *testing.T) {
+	key := []byte("unit-signing-key-123")
+	coordinator, err := NewCoordinatorWithOptions(Options{ArtifactKey: key})
+	if err != nil {
+		t.Fatalf("NewCoordinatorWithOptions: %v", err)
+	}
+	startWithAdapterA(t, coordinator, "sign-001", testMatrix(4, 16, 0.75))
+	submitVectorsFor(t, coordinator, "sign-001", []string{"c1", "c2", "c3"},
+		[][]float64{makeVector(64, 0.2), makeVector(64, -0.3), makeVector(64, 0.4)})
+	if _, err := coordinator.CompleteRound("sign-001"); err != nil {
+		t.Fatalf("CompleteRound: %v", err)
+	}
+	artifact, err := coordinator.PublishRound("sign-001")
+	if err != nil {
+		t.Fatalf("PublishRound: %v", err)
+	}
+
+	if artifact.KeyID != artifactKeyID(key) {
+		t.Errorf("key_id = %s, want %s", artifact.KeyID, artifactKeyID(key))
+	}
+	if artifact.Signature == "" || artifact.SignaturePayload == "" {
+		t.Fatalf("signed artifact is missing signature/signature_payload")
+	}
+
+	// Independent verification: HMAC the decoded payload and compare, and check
+	// that the decoded object equals the artifact minus the signature fields.
+	payload, err := base64.URLEncoding.DecodeString(artifact.SignaturePayload)
+	if err != nil {
+		t.Fatalf("signature_payload is not base64url: %v", err)
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write(payload)
+	if got, want := hex.EncodeToString(mac.Sum(nil)), artifact.Signature; got != want {
+		t.Errorf("HMAC(payload) = %s, want signature %s", got, want)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		t.Fatalf("decoding signature_payload: %v", err)
+	}
+	var full map[string]any
+	if err := json.Unmarshal(mustJSON(t, artifact), &full); err != nil {
+		t.Fatalf("unmarshal artifact: %v", err)
+	}
+	delete(full, "signature")
+	delete(full, "key_id")
+	delete(full, "signature_payload")
+	if !reflect.DeepEqual(decoded, full) {
+		t.Errorf("decoded payload object != artifact minus signature fields")
+	}
+
+	// Canonical bytes are stable, omit the signature fields, and have sorted
+	// top-level keys.
+	canonical, err := canonicalArtifactJSON(artifact)
+	if err != nil {
+		t.Fatalf("canonicalArtifactJSON: %v", err)
+	}
+	again, err := canonicalArtifactJSON(artifact)
+	if err != nil {
+		t.Fatalf("second canonicalArtifactJSON: %v", err)
+	}
+	if !bytes.Equal(canonical, again) {
+		t.Errorf("canonical JSON is not stable")
+	}
+	if bytes.Contains(canonical, []byte(`"signature"`)) {
+		t.Errorf("canonical JSON contains signature fields: %s", canonical)
+	}
+	typeOrder := []string{
+		`"adapter_a"`, `"adapter_shape"`, `"base_model"`, `"created_at"`, `"digest"`,
+		`"dimension"`, `"round_id"`, `"schema"`, `"selected"`, `"strategy"`, `"vector"`,
+	}
+	last := -1
+	for _, needle := range typeOrder {
+		index := bytes.Index(canonical, []byte(needle))
+		if index < 0 {
+			t.Errorf("canonical JSON missing %s", needle)
+			continue
+		}
+		if index < last {
+			t.Errorf("canonical JSON keys are not sorted at %s (index %d < %d)", needle, index, last)
+		}
+		last = index
+	}
+
+	// Tampered artifacts must not verify.
+	tamperedVector := cloneArtifact(artifact)
+	tamperedVector.Vector[0] += 1
+	if err := verifyArtifactSignature(tamperedVector, key); err == nil {
+		t.Errorf("tampered vector verified")
+	}
+	tamperedCreated := cloneArtifact(artifact)
+	tamperedCreated.CreatedAt = tamperedCreated.CreatedAt.Add(time.Second)
+	if err := verifyArtifactSignature(tamperedCreated, key); err == nil {
+		t.Errorf("tampered created_at verified")
+	}
+	tamperedSignature := cloneArtifact(artifact)
+	tamperedSignature.Signature = strings.Repeat("0", 64)
+	if err := verifyArtifactSignature(tamperedSignature, key); err == nil {
+		t.Errorf("tampered signature verified")
+	}
+	tamperedPayload := cloneArtifact(artifact)
+	tamperedPayload.SignaturePayload = strings.TrimSuffix(artifact.SignaturePayload, "=") + "A"
+	if err := verifyArtifactSignature(tamperedPayload, key); err == nil {
+		t.Errorf("tampered payload verified")
+	}
+	if err := verifyArtifactSignature(artifact, []byte("wrong-key")); err == nil {
+		t.Errorf("artifact verified with the wrong key")
+	}
+	if err := verifyArtifactSignature(artifact, nil); err == nil {
+		t.Errorf("artifact verified with no key")
+	}
+
+	// GET must reject a tampered in-memory artifact with 409.
+	coordinator.mu.Lock()
+	coordinator.rounds["sign-001"].artifact.Vector[0] += 1
+	coordinator.mu.Unlock()
+	if _, err := coordinator.GetRound("sign-001"); err == nil {
+		t.Errorf("GET accepted a tampered artifact")
+	} else {
+		var apiErr *APIError
+		if !errors.As(err, &apiErr) || apiErr.Status != 409 || apiErr.Code != CodeInvalidSignature {
+			t.Errorf("GET tamper error = %v, want 409 invalid_signature", err)
+		}
+	}
+}
+
+func TestKeylessArtifactHasNoSignatureFields(t *testing.T) {
+	coordinator := NewCoordinator()
+	unsignedRound, err := coordinator.StartRound(StartRoundRequest{
+		RoundID:      "unsigned-001",
+		Participants: []string{"c1", "c2"},
+		Strategy:     string(StrategyFedAvg),
+		BaseModel:    "b",
+		Dimension:    4,
+		AdapterShape: json.RawMessage(`{"a":[2,2],"b":[2,2]}`),
+		AdapterA:     adapterARaw(t, testMatrix(2, 2, 0.0)),
+	})
+	if err != nil {
+		t.Fatalf("StartRound: %v", err)
+	}
+	if unsignedRound.AdapterA == nil {
+		t.Fatalf("round adapter_a is nil, want the signed-out 2x2 matrix")
+	}
+	submitVectorsFor(t, coordinator, "unsigned-001", []string{"c1", "c2"},
+		[][]float64{{1, 2, 3, 4}, {5, 6, 7, 8}})
+	if _, err := coordinator.CompleteRound("unsigned-001"); err != nil {
+		t.Fatalf("CompleteRound: %v", err)
+	}
+	artifact, err := coordinator.PublishRound("unsigned-001")
+	if err != nil {
+		t.Fatalf("PublishRound: %v", err)
+	}
+	if artifact.Signature != "" || artifact.KeyID != "" || artifact.SignaturePayload != "" {
+		t.Errorf("keyless artifact has signature fields: %q %q %q", artifact.Signature, artifact.KeyID, artifact.SignaturePayload)
+	}
+	if bytes.Contains(mustJSON(t, artifact), []byte(`"signature"`)) {
+		t.Errorf("keyless artifact JSON contains signature fields: %s", mustJSON(t, artifact))
+	}
+	if err := verifyArtifactSignature(artifact, nil); err == nil {
+		t.Errorf("unsigned artifact verified without a key")
+	}
+	// A 2D-style artifact (no adapter_a, no key) also omits signature fields.
+	if twoDRound := mustStart(t, coordinator, "unsigned-2d", []string{"c1", "c2"}, StrategyFedAvg, 0, 0, 2); twoDRound == nil {
+		t.Fatalf("2D round was not created")
+	}
+	submitVectorsFor(t, coordinator, "unsigned-2d", []string{"c1", "c2"}, [][]float64{{1, 2}, {3, 4}})
+	if _, err := coordinator.CompleteRound("unsigned-2d"); err != nil {
+		t.Fatalf("CompleteRound: %v", err)
+	}
+	twoD, err := coordinator.PublishRound("unsigned-2d")
+	if err != nil {
+		t.Fatalf("PublishRound 2D: %v", err)
+	}
+	if twoD.AdapterA != nil || twoD.Signature != "" || twoD.KeyID != "" || twoD.SignaturePayload != "" {
+		t.Errorf("2D artifact carries adapter_a/signature fields: %+v", twoD)
+	}
 }

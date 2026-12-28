@@ -8,10 +8,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net"
 	"net/http"
@@ -19,6 +21,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -231,6 +234,7 @@ type startRoundResponse struct {
 	M            int                      `json:"m"`
 	BaseModel    string                   `json:"base_model"`
 	AdapterShape json.RawMessage          `json:"adapter_shape"`
+	AdapterA     json.RawMessage          `json:"adapter_a,omitempty"`
 }
 
 // createRoundRequestBody is the HTTP decoding shape for POST
@@ -248,6 +252,9 @@ type createRoundRequestBody struct {
 	F            *float64        `json:"f"`
 	M            *float64        `json:"m"`
 	AdapterShape json.RawMessage `json:"adapter_shape"`
+	// AdapterA is the optional shared LoRA A matrix (real path); the 2D
+	// harness omits it and the round/artifact then omit it too.
+	AdapterA json.RawMessage `json:"adapter_a"`
 }
 
 func integralFloat(value float64) (int, bool) {
@@ -294,21 +301,238 @@ func (r *createRoundRequestBody) startRoundRequest() (federation.StartRoundReque
 		F:            f,
 		M:            m,
 		AdapterShape: r.AdapterShape,
+		AdapterA:     r.AdapterA,
 	}, nil
+}
+
+// serverConfig is the HTTP/server configuration. zero values mean: no auth,
+// no persistence, no TLS, stderr logging, verbose "listening on" output.
+type serverConfig struct {
+	addr        string
+	stateDir    string
+	authToken   string
+	artifactKey []byte
+	tlsCert     string
+	tlsKey      string
+	metrics     *metrics
+	logger      *log.Logger
+	verbose     bool
 }
 
 type server struct {
 	coordinator *federation.Coordinator
+	authToken   string
+	metrics     *metrics
+	logger      *log.Logger
 }
 
+// newServer builds the default (no auth, in-memory, no TLS, logging to stderr)
+// handler used by the existing tests and by any caller that does not configure
+// a serverConfig.
 func newServer(coordinator *federation.Coordinator) http.Handler {
+	return newServerWithConfig(coordinator, serverConfig{
+		metrics: newMetrics(),
+		logger:  log.New(os.Stderr, "", log.LstdFlags),
+	})
+}
+
+// newServerWithConfig wires the routes, request logging, optional bearer auth,
+// and metrics counters. /health is always public; every /v1/federation/* route
+// requires the bearer token when cfg.authToken is non-empty.
+func newServerWithConfig(coordinator *federation.Coordinator, cfg serverConfig) http.Handler {
+	metrics := cfg.metrics
+	if metrics == nil {
+		metrics = newMetrics()
+	}
+	logger := cfg.logger
+	if logger == nil {
+		logger = log.New(os.Stderr, "", log.LstdFlags)
+	}
+	s := &server{
+		coordinator: coordinator,
+		authToken:   cfg.authToken,
+		metrics:     metrics,
+		logger:      logger,
+	}
+
 	mux := http.NewServeMux()
-	handler := &server{coordinator: coordinator}
-	mux.HandleFunc("/v1/federation/status", handler.handleStatus)
-	mux.HandleFunc("/v1/federation/rounds", handler.handleCreateRound)
-	mux.HandleFunc("/v1/federation/rounds/", handler.handleRoundRoute)
-	mux.HandleFunc("/", handler.handleNotFound)
-	return mux
+	mux.HandleFunc("/health", s.handleHealth)
+	mux.HandleFunc("/v1/federation/status", s.handleStatus)
+	mux.HandleFunc("/v1/federation/rounds", s.handleCreateRound)
+	mux.HandleFunc("/v1/federation/rounds/", s.handleRoundRoute)
+	mux.HandleFunc("/v1/federation/metrics", s.handleMetrics)
+	mux.HandleFunc("/", s.handleNotFound)
+
+	var handler http.Handler = mux
+	handler = s.withLogging(handler)
+	handler = s.withAuth(handler)
+	return handler
+}
+
+// metrics holds the counters exposed by GET /v1/federation/metrics. It is
+// mutex-protected because handlers run concurrently.
+type metrics struct {
+	mu              sync.Mutex
+	requests        int
+	roundsStarted   int
+	roundsCompleted int
+	roundsPublished int
+	updatesAccepted int
+	updatesRejected int
+	publishes       int
+	errors          int
+}
+
+func newMetrics() *metrics {
+	return &metrics{}
+}
+
+func (m *metrics) recordRequest() {
+	m.mu.Lock()
+	m.requests++
+	m.mu.Unlock()
+}
+
+func (m *metrics) recordError() {
+	m.mu.Lock()
+	m.errors++
+	m.mu.Unlock()
+}
+
+func (m *metrics) snapshot() map[string]int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return map[string]int{
+		"requests":         m.requests,
+		"rounds_started":   m.roundsStarted,
+		"rounds_completed": m.roundsCompleted,
+		"rounds_published": m.roundsPublished,
+		"updates_accepted": m.updatesAccepted,
+		"updates_rejected": m.updatesRejected,
+		"publishes":        m.publishes,
+		"errors":           m.errors,
+	}
+}
+
+func (m *metrics) count(name string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch name {
+	case "rounds_started":
+		m.roundsStarted++
+	case "rounds_completed":
+		m.roundsCompleted++
+	case "rounds_published":
+		m.roundsPublished++
+	case "updates_accepted":
+		m.updatesAccepted++
+	case "updates_rejected":
+		m.updatesRejected++
+	case "publishes":
+		m.publishes++
+	}
+}
+
+// withLogging logs one line per request to stderr with method/path/status/
+// duration/round id. It never logs bodies, query strings, or headers (so no
+// tokens or update data leak).
+func (s *server) withLogging(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.metrics.recordRequest()
+		start := time.Now()
+		recorder := &statusRecorder{ResponseWriter: w}
+		next.ServeHTTP(recorder, r)
+		if recorder.status >= 400 {
+			s.metrics.recordError()
+		}
+		s.logger.Printf("request method=%s path=%s status=%d duration=%s round_id=%s",
+			r.Method, r.URL.Path, recorder.status, time.Since(start).Round(time.Microsecond), roundIDFromPath(r.URL.Path))
+	})
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(status int) {
+	if r.status != 0 {
+		return
+	}
+	r.status = status
+	r.ResponseWriter.WriteHeader(status)
+}
+
+func (r *statusRecorder) Write(body []byte) (int, error) {
+	if r.status == 0 {
+		r.status = http.StatusOK
+	}
+	return r.ResponseWriter.Write(body)
+}
+
+func roundIDFromPath(path string) string {
+	const prefix = "/v1/federation/rounds/"
+	if !strings.HasPrefix(path, prefix) {
+		return "-"
+	}
+	rest := strings.TrimPrefix(path, prefix)
+	if end := strings.IndexByte(rest, '/'); end >= 0 {
+		rest = rest[:end]
+	}
+	if rest == "" {
+		return "-"
+	}
+	return rest
+}
+
+// withAuth enforces the bearer token on /v1/federation/* (but not /health).
+// Missing or wrong credentials are 401 {"error":"unauthorized",...}.
+func (s *server) withAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.authToken == "" || r.URL.Path == "/health" || !isFederationPath(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		token, ok := bearerToken(r)
+		if !ok || subtle.ConstantTimeCompare([]byte(token), []byte(s.authToken)) != 1 {
+			writeJSON(w, http.StatusUnauthorized, errorResponse{
+				Error:   "unauthorized",
+				Message: "missing or invalid bearer token",
+			})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func isFederationPath(path string) bool {
+	return path == "/v1/federation" || strings.HasPrefix(path, "/v1/federation/")
+}
+
+// bearerToken extracts a single "Bearer <token>" credential. The scheme is
+// case-insensitive per RFC 7235; the token itself is opaque.
+func bearerToken(r *http.Request) (string, bool) {
+	parts := strings.Fields(r.Header.Get("Authorization"))
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || parts[1] == "" {
+		return "", false
+	}
+	return parts[1], true
+}
+
+func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w, r, http.MethodGet)
+		return
+	}
+	writeJSON(w, http.StatusOK, statusResponse{Status: "ok"})
+}
+
+func (s *server) handleMetrics(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w, r, http.MethodGet)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.metrics.snapshot())
 }
 
 func (s *server) handleNotFound(w http.ResponseWriter, r *http.Request) {
@@ -352,6 +576,7 @@ func (s *server) handleCreateRound(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, err)
 		return
 	}
+	s.metrics.count("rounds_started")
 	writeJSON(w, http.StatusCreated, startRoundResponse{
 		Schema:       federation.SchemaRound,
 		RoundID:      round.RoundID,
@@ -364,6 +589,7 @@ func (s *server) handleCreateRound(w http.ResponseWriter, r *http.Request) {
 		M:            round.M,
 		BaseModel:    round.BaseModel,
 		AdapterShape: round.AdapterShape,
+		AdapterA:     round.AdapterA,
 	})
 }
 
@@ -407,6 +633,7 @@ func (s *server) handleRoundRoute(w http.ResponseWriter, r *http.Request) {
 			writeAPIError(w, err)
 			return
 		}
+		s.metrics.count("rounds_completed")
 		writeJSON(w, http.StatusOK, federation.CompleteResponse{
 			RoundID:   round.RoundID,
 			Status:    round.Status,
@@ -422,6 +649,8 @@ func (s *server) handleRoundRoute(w http.ResponseWriter, r *http.Request) {
 			writeAPIError(w, err)
 			return
 		}
+		s.metrics.count("publishes")
+		s.metrics.count("rounds_published")
 		writeJSON(w, http.StatusOK, artifact)
 	}
 }
@@ -444,9 +673,11 @@ func (s *server) handleSubmitUpdate(w http.ResponseWriter, r *http.Request, roun
 		Digest:   req.Digest,
 	})
 	if err != nil {
+		s.metrics.count("updates_rejected")
 		writeAPIError(w, err)
 		return
 	}
+	s.metrics.count("updates_accepted")
 	writeJSON(w, http.StatusAccepted, result)
 }
 
@@ -522,20 +753,47 @@ func writeMethodNotAllowed(w http.ResponseWriter, r *http.Request, allowed strin
 	})
 }
 
-// run builds the coordinator and serves HTTP until SIGINT/SIGTERM or a bind
-// or serve error. It prints the listening line to stdout before accepting
-// connections.
-func run() error {
-	addr := os.Getenv("FL_ADDR")
-	if addr == "" {
-		addr = defaultAddr
+// loadConfig reads the FL_* environment. FL_ADDR defaults to
+// 127.0.0.1:8081. FL_STATE_DIR enables durable JSON snapshots;
+// FL_ARTIFACT_KEY enables HMAC artifact signing (empty means unsigned);
+// FL_AUTH_TOKEN enables bearer auth on /v1/federation/* (empty means none);
+// FL_TLS_CERT+FL_TLS_KEY together enable HTTPS.
+func loadConfig() (serverConfig, error) {
+	cfg := serverConfig{
+		addr:        envOrDefault("FL_ADDR", defaultAddr),
+		stateDir:    os.Getenv("FL_STATE_DIR"),
+		authToken:   os.Getenv("FL_AUTH_TOKEN"),
+		artifactKey: []byte(os.Getenv("FL_ARTIFACT_KEY")),
+		tlsCert:     os.Getenv("FL_TLS_CERT"),
+		tlsKey:      os.Getenv("FL_TLS_KEY"),
+		metrics:     newMetrics(),
+		logger:      log.New(os.Stderr, "", log.LstdFlags),
+		verbose:     true,
 	}
-	coordinator := federation.NewCoordinator()
-	handler := newServer(coordinator)
+	if len(cfg.artifactKey) == 0 {
+		cfg.artifactKey = nil
+	}
+	if (cfg.tlsCert == "") != (cfg.tlsKey == "") {
+		return cfg, errors.New("FL_TLS_CERT and FL_TLS_KEY must be set together (or both unset) to enable TLS")
+	}
+	return cfg, nil
+}
 
-	listener, err := net.Listen("tcp", addr)
+func envOrDefault(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
+}
+
+// serve builds the handler and serves until ctx is cancelled or the listener
+// fails. It prints "listening on <addr>" to stdout and serves HTTPS via
+// ServeTLS when both TLS certificate and key are configured.
+func serve(ctx context.Context, cfg serverConfig, coordinator *federation.Coordinator) error {
+	handler := newServerWithConfig(coordinator, cfg)
+	listener, err := net.Listen("tcp", cfg.addr)
 	if err != nil {
-		return fmt.Errorf("listen on %s: %w", addr, err)
+		return fmt.Errorf("listen on %s: %w", cfg.addr, err)
 	}
 	httpServer := &http.Server{
 		Handler:           handler,
@@ -544,23 +802,25 @@ func run() error {
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	fmt.Printf("listening on %s\n", addr)
+	fmt.Printf("listening on %s\n", cfg.addr)
 
 	serveErr := make(chan error, 1)
 	go func() {
-		if err := httpServer.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		var err error
+		if cfg.tlsCert != "" && cfg.tlsKey != "" {
+			err = httpServer.ServeTLS(listener, cfg.tlsCert, cfg.tlsKey)
+		} else {
+			err = httpServer.Serve(listener)
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- err
 		}
 	}()
 
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(signals)
-
 	select {
 	case err := <-serveErr:
 		return err
-	case <-signals:
+	case <-ctx.Done():
 	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
@@ -570,6 +830,26 @@ func run() error {
 		return fmt.Errorf("shutdown: %w", err)
 	}
 	return nil
+}
+
+// run loads configuration and durable state, then serves until SIGINT/SIGTERM
+// or a bind/serve error. Corrupt state is a hard startup error (non-zero exit)
+// so a restart never silently drops published rounds.
+func run() error {
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	coordinator, err := federation.NewCoordinatorWithOptions(federation.Options{
+		StateDir:    cfg.stateDir,
+		ArtifactKey: cfg.artifactKey,
+	})
+	if err != nil {
+		return fmt.Errorf("loading federation state: %w", err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return serve(ctx, cfg, coordinator)
 }
 
 func main() {

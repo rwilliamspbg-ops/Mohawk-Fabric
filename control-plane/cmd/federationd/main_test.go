@@ -2,19 +2,35 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
+	"log"
 	"math"
+	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"mohawk-fabric/control-plane/internal/federation"
 )
@@ -56,6 +72,12 @@ func mustJSON(t *testing.T, value any) []byte {
 }
 
 func (c *testClient) do(method, path string, body []byte) (int, map[string]any) {
+	return c.doHeaders(method, path, body, nil)
+}
+
+// doHeaders is like do but with explicit request headers (used for bearer
+// tokens and other auth cases).
+func (c *testClient) doHeaders(method, path string, body []byte, headers map[string]string) (int, map[string]any) {
 	c.t.Helper()
 	var reader io.Reader
 	if body != nil {
@@ -66,6 +88,9 @@ func (c *testClient) do(method, path string, body []byte) (int, map[string]any) 
 		c.t.Fatalf("%s %s: %v", method, path, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	for key, value := range headers {
+		req.Header.Set(key, value)
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		c.t.Fatalf("%s %s: %v", method, path, err)
@@ -80,6 +105,113 @@ func (c *testClient) do(method, path string, body []byte) (int, map[string]any) 
 		c.t.Fatalf("%s %s: invalid JSON %q: %v", method, path, raw, err)
 	}
 	return resp.StatusCode, payload
+}
+
+func newConfiguredServer(t *testing.T, coordinator *federation.Coordinator, cfg serverConfig) (*httptest.Server, *testClient) {
+	t.Helper()
+	if cfg.metrics == nil {
+		cfg.metrics = newMetrics()
+	}
+	if cfg.logger == nil {
+		cfg.logger = log.New(io.Discard, "", 0)
+	}
+	server := httptest.NewServer(newServerWithConfig(coordinator, cfg))
+	t.Cleanup(server.Close)
+	return server, &testClient{t: t, base: server.URL, http: server.Client()}
+}
+
+func newConfiguredClient(t *testing.T, coordinator *federation.Coordinator, cfg serverConfig) *testClient {
+	t.Helper()
+	_, client := newConfiguredServer(t, coordinator, cfg)
+	return client
+}
+
+func discardLogger() *log.Logger {
+	return log.New(io.Discard, "", 0)
+}
+
+func mustBody(t *testing.T, value any) []byte {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("marshal %v: %v", value, err)
+	}
+	return raw
+}
+
+func httpDigest(t *testing.T, vector []float64) string {
+	t.Helper()
+	sum := sha256.New()
+	for _, value := range vector {
+		var buf [8]byte
+		binary.LittleEndian.PutUint64(buf[:], math.Float64bits(value))
+		_, _ = sum.Write(buf[:])
+	}
+	return "sha256:" + hex.EncodeToString(sum.Sum(nil))
+}
+
+func httpAdapterA() [][]float64 {
+	matrix := make([][]float64, 4)
+	for i := range matrix {
+		matrix[i] = make([]float64, 16)
+		for j := range matrix[i] {
+			matrix[i][j] = float64(i*16+j) / 31.0
+		}
+	}
+	return matrix
+}
+
+func httpVector(dim int, base float64) []float64 {
+	vector := make([]float64, dim)
+	for i := range vector {
+		vector[i] = base + float64(i)/1000.0
+	}
+	return vector
+}
+
+func freeTCPPort(t *testing.T) int {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen for free port: %v", err)
+	}
+	defer listener.Close()
+	return listener.Addr().(*net.TCPAddr).Port
+}
+
+func writeSelfSignedCert(t *testing.T) (certPath, keyPath string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate TLS key: %v", err)
+	}
+	template := x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "localhost"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, &template, &template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatalf("create certificate: %v", err)
+	}
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatalf("marshal TLS key: %v", err)
+	}
+	dir := t.TempDir()
+	certPath = filepath.Join(dir, "cert.pem")
+	keyPath = filepath.Join(dir, "key.pem")
+	if err := os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		t.Fatalf("write cert: %v", err)
+	}
+	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600); err != nil {
+		t.Fatalf("write key: %v", err)
+	}
+	return certPath, keyPath
 }
 
 func (c *testClient) create(t *testing.T, roundID string, participants []string, strategy string, f, m, dimension int, shape any) map[string]any {
@@ -995,5 +1127,723 @@ func TestHTTPCreateIntegralFloatNumbers(t *testing.T) {
 			`"base_model":"b","f":0,"m":0}`))
 	if status != 400 {
 		t.Errorf("omitted dimension: status %d, want 400 (body %v)", status, payload)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// helpers for the auth/metrics/TLS tests
+// ---------------------------------------------------------------------------
+
+func jsonEqual(t *testing.T, got, want any) bool {
+	t.Helper()
+	gotJSON, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("marshal actual: %v", err)
+	}
+	wantJSON, err := json.Marshal(want)
+	if err != nil {
+		t.Fatalf("marshal expected: %v", err)
+	}
+	return string(gotJSON) == string(wantJSON)
+}
+
+func sortedKeysAny(values map[string]any) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	for i := 0; i < len(keys); i++ {
+		for j := i + 1; j < len(keys); j++ {
+			if keys[j] < keys[i] {
+				keys[i], keys[j] = keys[j], keys[i]
+			}
+		}
+	}
+	return keys
+}
+
+// startPublishedRound creates a 3-client FedAvg round with adapter_a, submits
+// three updates, completes it, and returns the published artifact.
+func startPublishedRound(t *testing.T, client *testClient, token, roundID string, adapterA [][]float64, vectors [][]float64) map[string]any {
+	t.Helper()
+	if len(vectors) != 3 {
+		t.Fatalf("helper wants 3 vectors, got %d", len(vectors))
+	}
+	rows := len(adapterA)
+	columns := len(adapterA[0])
+	body := map[string]any{
+		"round_id":      roundID,
+		"participants":  []string{"c1", "c2", "c3"},
+		"strategy":      "fedavg",
+		"base_model":    "tests/fixtures/fl-tiny-llama",
+		"dimension":     len(vectors[0]),
+		"f":             0,
+		"m":             0,
+		"adapter_shape": map[string]any{"a": []int{rows, columns}, "b": []int{columns, rows}},
+		"adapter_a":     adapterA,
+	}
+	headers := map[string]string{}
+	if token != "" {
+		headers["Authorization"] = "Bearer " + token
+	}
+	status, created := client.doHeaders("POST", "/v1/federation/rounds", mustBody(t, body), headers)
+	if status != 201 {
+		t.Fatalf("create round: status %d body %v", status, created)
+	}
+	if !jsonEqual(t, created["adapter_a"], adapterA) {
+		t.Errorf("start response adapter_a = %v, want %v", created["adapter_a"], adapterA)
+	}
+	for index, vector := range vectors {
+		status, payload := client.doHeaders("POST",
+			fmt.Sprintf("/v1/federation/rounds/%s/updates", roundID),
+			mustBody(t, map[string]any{
+				"client_id": fmt.Sprintf("c%d", index+1),
+				"vector":    vector,
+				"digest":    httpDigest(t, vector),
+			}), headers)
+		if status != 202 {
+			t.Fatalf("submit c%d: status %d body %v", index+1, status, payload)
+		}
+	}
+	status, complete := client.doHeaders("POST", fmt.Sprintf("/v1/federation/rounds/%s/complete", roundID), nil, headers)
+	if status != 200 {
+		t.Fatalf("complete: status %d body %v", status, complete)
+	}
+	if complete["status"] != "aggregated" {
+		t.Fatalf("complete status = %v, want aggregated", complete["status"])
+	}
+	status, artifact := client.doHeaders("POST", fmt.Sprintf("/v1/federation/rounds/%s/publish", roundID), nil, headers)
+	if status != 200 {
+		t.Fatalf("publish: status %d body %v", status, artifact)
+	}
+	// The publish response is the artifact object itself (with signature fields).
+	return artifact
+}
+
+// verifyArtifactSignatureInTest checks the HMAC, key_id, and that the decoded
+// canonical payload equals the artifact minus the signature fields.
+func verifyArtifactSignatureInTest(t *testing.T, artifact map[string]any, key []byte) {
+	t.Helper()
+	payloadText, ok := artifact["signature_payload"].(string)
+	if !ok {
+		t.Fatalf("artifact missing signature_payload")
+	}
+	signature, ok := artifact["signature"].(string)
+	if !ok {
+		t.Fatalf("artifact missing signature")
+	}
+	keyID, ok := artifact["key_id"].(string)
+	if !ok {
+		t.Fatalf("artifact missing key_id")
+	}
+	sum := sha256.Sum256(key)
+	wantKeyID := hex.EncodeToString(sum[:])[:16]
+	if keyID != wantKeyID {
+		t.Errorf("key_id = %q, want %q", keyID, wantKeyID)
+	}
+	payload, err := base64.URLEncoding.DecodeString(payloadText)
+	if err != nil {
+		t.Fatalf("signature_payload is not base64url: %v", err)
+	}
+	mac := hmac.New(sha256.New, key)
+	mac.Write(payload)
+	if got := hex.EncodeToString(mac.Sum(nil)); got != signature {
+		t.Errorf("HMAC(signature_payload) = %s, want signature %s", got, signature)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		t.Fatalf("decoding signature_payload: %v", err)
+	}
+	subset := make(map[string]any, len(artifact))
+	for key, value := range artifact {
+		subset[key] = value
+	}
+	delete(subset, "signature")
+	delete(subset, "key_id")
+	delete(subset, "signature_payload")
+	if !reflect.DeepEqual(decoded, subset) {
+		t.Errorf("decoded payload object != artifact minus signature fields")
+	}
+}
+
+func waitForHTTPS(t *testing.T, url string, client *http.Client) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		resp, err := client.Get(url)
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("server did not become ready at %s", url)
+}
+
+// ---------------------------------------------------------------------------
+// Auth: /health public, everything under /v1/federation/* bearer-protected
+// ---------------------------------------------------------------------------
+
+func TestHTTPAuthAndPublicHealth(t *testing.T) {
+	coordinator := federation.NewCoordinator()
+	client := newConfiguredClient(t, coordinator, serverConfig{
+		authToken: "s3cret-token",
+		metrics:   newMetrics(),
+		logger:    discardLogger(),
+	})
+	authorize := map[string]string{"Authorization": "Bearer s3cret-token"}
+
+	// /health is public even when a token is configured, and a wrong token
+	// must not lock it down either.
+	for _, headers := range []map[string]string{nil, {"Authorization": "Bearer wrong-token"}} {
+		status, payload := client.doHeaders("GET", "/health", nil, headers)
+		if status != 200 || payload["status"] != "ok" {
+			t.Errorf("GET /health with %v: status %d body %v, want 200 ok", headers, status, payload)
+		}
+	}
+	// Every federation endpoint requires the token, including metrics.
+	for _, method := range []string{"GET", "POST"} {
+		for _, path := range []string{"/v1/federation/status", "/v1/federation/metrics", "/v1/federation/rounds"} {
+			status, payload := client.doHeaders(method, path, nil, nil)
+			if status != 401 || payload["error"] != "unauthorized" {
+				t.Errorf("%s %s without token: status %d body %v, want 401 unauthorized", method, path, status, payload)
+			}
+			status, payload = client.doHeaders(method, path, nil, map[string]string{"Authorization": "Bearer wrong-token"})
+			if status != 401 || payload["error"] != "unauthorized" {
+				t.Errorf("%s %s with wrong token: status %d body %v, want 401 unauthorized", method, path, status, payload)
+			}
+		}
+	}
+	// Correct token (and the lowercase scheme) works.
+	for _, header := range []string{"Bearer s3cret-token", "bearer s3cret-token"} {
+		status, payload := client.doHeaders("GET", "/v1/federation/status", nil, map[string]string{"Authorization": header})
+		if status != 200 || payload["status"] != "ok" {
+			t.Errorf("GET /v1/federation/status with %q: status %d body %v, want 200 ok", header, status, payload)
+		}
+	}
+	// Malformed authorization headers are rejected.
+	for _, header := range []string{"Token s3cret-token", "Bearer", "Basic s3cret-token", ""} {
+		status, _ := client.doHeaders("GET", "/v1/federation/status", nil, map[string]string{"Authorization": header})
+		if status != 401 {
+			t.Errorf("GET /v1/federation/status with Authorization %q: status %d, want 401", header, status)
+		}
+	}
+	// Mutations are protected too: create without a token is 401, with it 201.
+	body := mustBody(t, map[string]any{
+		"round_id": "auth-001", "participants": []string{"c1", "c2"}, "strategy": "fedavg",
+		"base_model": "b", "dimension": 2,
+		"adapter_shape": map[string]any{"a": []int{2, 2}, "b": []int{1, 2}},
+	})
+	if status, payload := client.do("POST", "/v1/federation/rounds", body); status != 401 {
+		t.Errorf("create without token: status %d body %v, want 401", status, payload)
+	}
+	if status, payload := client.doHeaders("POST", "/v1/federation/rounds", body, authorize); status != 201 {
+		t.Errorf("create with token: status %d body %v, want 201", status, payload)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Metrics counters
+// ---------------------------------------------------------------------------
+
+func TestHTTPMetricsCounters(t *testing.T) {
+	coordinator := federation.NewCoordinator()
+	metrics := newMetrics()
+	client := newConfiguredClient(t, coordinator, serverConfig{metrics: metrics, logger: discardLogger()})
+
+	status, payload := client.do("GET", "/v1/federation/metrics", nil)
+	if status != 200 {
+		t.Fatalf("GET metrics: status %d body %v", status, payload)
+	}
+	// The counters start at zero (the metrics request itself does not bump them).
+	for _, key := range []string{"rounds_started", "rounds_completed", "rounds_published", "updates_accepted", "updates_rejected", "publishes", "errors"} {
+		if payload[key] != float64(0) {
+			t.Errorf("initial %s = %v, want 0", key, payload[key])
+		}
+	}
+	if _, ok := payload["requests"]; !ok {
+		t.Errorf("metrics response missing requests counter: %v", payload)
+	}
+
+	// Round 1: three updates, complete, publish.
+	status, created := client.do("POST", "/v1/federation/rounds", mustBody(t, map[string]any{
+		"round_id": "m-1", "participants": []string{"c1", "c2", "c3"}, "strategy": "fedavg",
+		"base_model": "b", "dimension": 2,
+		"adapter_shape": map[string]any{"a": []int{2, 2}, "b": []int{1, 2}},
+	}))
+	if status != 201 {
+		t.Fatalf("create m-1: status %d body %v", status, created)
+	}
+	for index, vector := range [][]float64{{0.5, 0.25}, {-0.5, 1.0}, {1.5, -0.25}} {
+		status, payload = client.do("POST", fmt.Sprintf("/v1/federation/rounds/m-1/updates"), mustBody(t, map[string]any{
+			"client_id": fmt.Sprintf("c%d", index+1), "vector": vector, "digest": httpDigest(t, vector),
+		}))
+		if status != 202 {
+			t.Fatalf("submit m-1 c%d: status %d body %v", index+1, status, payload)
+		}
+	}
+	if status, payload = client.do("POST", "/v1/federation/rounds/m-1/complete", nil); status != 200 {
+		t.Fatalf("complete m-1: status %d body %v", status, payload)
+	}
+	if status, payload = client.do("POST", "/v1/federation/rounds/m-1/publish", nil); status != 200 {
+		t.Fatalf("publish m-1: status %d body %v", status, payload)
+	}
+
+	// Round 2: two valid updates then a duplicate (409, counted as an error).
+	status, created = client.do("POST", "/v1/federation/rounds", mustBody(t, map[string]any{
+		"round_id": "m-2", "participants": []string{"c1", "c2"}, "strategy": "fedavg",
+		"base_model": "b", "dimension": 2,
+		"adapter_shape": map[string]any{"a": []int{2, 2}, "b": []int{1, 2}},
+	}))
+	if status != 201 {
+		t.Fatalf("create m-2: status %d body %v", status, created)
+	}
+	for index, vector := range [][]float64{{1.0, 2.0}, {3.0, 4.0}} {
+		status, payload = client.do("POST", fmt.Sprintf("/v1/federation/rounds/m-2/updates"), mustBody(t, map[string]any{
+			"client_id": fmt.Sprintf("c%d", index+1), "vector": vector, "digest": httpDigest(t, vector),
+		}))
+		if status != 202 {
+			t.Fatalf("submit m-2 c%d: status %d body %v", index+1, status, payload)
+		}
+	}
+	status, payload = client.do("POST", "/v1/federation/rounds/m-2/updates", mustBody(t, map[string]any{
+		"client_id": "c2", "vector": []float64{9, 9}, "digest": httpDigest(t, []float64{9, 9}),
+	}))
+	if status != 409 {
+		t.Errorf("duplicate m-2 c2: status %d body %v, want 409", status, payload)
+	}
+
+	// Round 3: a valid update then a digest mismatch (422, also an error).
+	status, created = client.do("POST", "/v1/federation/rounds", mustBody(t, map[string]any{
+		"round_id": "m-3", "participants": []string{"c1", "c2"}, "strategy": "fedavg",
+		"base_model": "b", "dimension": 2,
+		"adapter_shape": map[string]any{"a": []int{2, 2}, "b": []int{1, 2}},
+	}))
+	if status != 201 {
+		t.Fatalf("create m-3: status %d body %v", status, created)
+	}
+	status, payload = client.do("POST", "/v1/federation/rounds/m-3/updates", mustBody(t, map[string]any{
+		"client_id": "c1", "vector": []float64{1, 2}, "digest": httpDigest(t, []float64{1, 2}),
+	}))
+	if status != 202 {
+		t.Fatalf("submit m-3 c1: status %d body %v", status, payload)
+	}
+	status, payload = client.do("POST", "/v1/federation/rounds/m-3/updates", mustBody(t, map[string]any{
+		"client_id": "c2", "vector": []float64{1, 2}, "digest": "sha256:" + strings.Repeat("0", 64),
+	}))
+	if status != 409 {
+		t.Errorf("bad digest m-3 c2: status %d body %v, want 409 digest_mismatch", status, payload)
+	} else if payload["error"] != "digest_mismatch" {
+		t.Errorf("bad digest m-3 c2 error = %v, want digest_mismatch", payload["error"])
+	}
+
+	status, payload = client.do("GET", "/v1/federation/metrics", nil)
+	if status != 200 {
+		t.Fatalf("GET metrics after lifecycle: status %d body %v", status, payload)
+	}
+	checks := map[string]float64{
+		"rounds_started":   3,
+		"rounds_completed": 1,
+		"rounds_published": 1,
+		"updates_accepted": 6,
+		"updates_rejected": 2,
+		"publishes":        1,
+		"errors":           2,
+	}
+	for key, want := range checks {
+		if got := payload[key]; got != want {
+			t.Errorf("metrics %s = %v, want %v (full metrics: %v)", key, got, want, payload)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// adapter_a over HTTP with signing, persistence, and restart
+// ---------------------------------------------------------------------------
+
+func TestHTTPAdapterASigningEndToEnd(t *testing.T) {
+	key := []byte("http-signing-key-123")
+	coordinator, err := federation.NewCoordinatorWithOptions(federation.Options{ArtifactKey: key})
+	if err != nil {
+		t.Fatalf("NewCoordinatorWithOptions: %v", err)
+	}
+	client := newConfiguredClient(t, coordinator, serverConfig{metrics: newMetrics(), logger: discardLogger()})
+
+	adapterA := httpAdapterA()
+	vectors := [][]float64{httpVector(64, 0.1), httpVector(64, -0.2), httpVector(64, 0.3)}
+	artifact := startPublishedRound(t, client, "", "http-real-001", adapterA, vectors)
+
+	// Base keys plus adapter_a and the three signature fields.
+	wantKeys := []string{
+		"schema", "round_id", "strategy", "base_model", "dimension", "adapter_shape",
+		"adapter_a", "selected", "vector", "digest", "created_at",
+		"signature", "key_id", "signature_payload",
+	}
+	if len(artifact) != len(wantKeys) {
+		t.Errorf("artifact has %d keys (%v), want %d", len(artifact), sortedKeysAny(artifact), len(wantKeys))
+	}
+	for _, key := range wantKeys {
+		if _, ok := artifact[key]; !ok {
+			t.Errorf("artifact missing key %q", key)
+		}
+	}
+	if _, ok := artifact["adapter_a"]; !ok {
+		t.Errorf("published artifact lacks adapter_a")
+	}
+	verifyArtifactSignatureInTest(t, artifact, key)
+
+	// The GET round returns the same artifact, signature included.
+	status, got := client.do("GET", "/v1/federation/rounds/http-real-001", nil)
+	if status != 200 {
+		t.Fatalf("GET round: status %d body %v", status, got)
+	}
+	roundArtifact, ok := got["artifact"].(map[string]any)
+	if !ok {
+		t.Fatalf("GET round has no artifact object: %v", got)
+	}
+	for _, key := range []string{"signature", "key_id", "signature_payload", "adapter_a", "vector", "digest"} {
+		if !jsonEqual(t, roundArtifact[key], artifact[key]) {
+			t.Errorf("GET round artifact[%q] differs from the published artifact", key)
+		}
+	}
+	// Re-publishing is still rejected after the artifact is signed.
+	if status, payload := client.do("POST", "/v1/federation/rounds/http-real-001/publish", nil); status != 409 {
+		t.Errorf("re-publish: status %d body %v, want 409", status, payload)
+	}
+}
+
+func TestHTTP2DArtifactKeySetWithoutAdapterA(t *testing.T) {
+	// A key is configured but a 2D-style request omits adapter_a: the artifact
+	// has the 10 base keys plus the 3 signature fields and no adapter_a.
+	key := []byte("2d-key")
+	coordinator, err := federation.NewCoordinatorWithOptions(federation.Options{ArtifactKey: key})
+	if err != nil {
+		t.Fatalf("NewCoordinatorWithOptions: %v", err)
+	}
+	client := newConfiguredClient(t, coordinator, serverConfig{metrics: newMetrics(), logger: discardLogger()})
+
+	body := map[string]any{
+		"round_id":      "2d-001",
+		"participants":  []string{"c1", "c2"},
+		"strategy":      "fedavg",
+		"base_model":    "tiny-lora-v0",
+		"dimension":     2,
+		"adapter_shape": map[string]any{"a": []int{2, 2}, "b": []int{1, 2}},
+	}
+	status, created := client.do("POST", "/v1/federation/rounds", mustBody(t, body))
+	if status != 201 {
+		t.Fatalf("create 2D round: status %d body %v", status, created)
+	}
+	if _, ok := created["adapter_a"]; ok {
+		t.Errorf("start response has adapter_a for a 2D round")
+	}
+	for index, vector := range [][]float64{{0.5, -0.25}, {1.5, 0.75}} {
+		status, payload := client.do("POST", fmt.Sprintf("/v1/federation/rounds/2d-001/updates"), mustBody(t, map[string]any{
+			"client_id": fmt.Sprintf("c%d", index+1), "vector": vector, "digest": httpDigest(t, vector),
+		}))
+		if status != 202 {
+			t.Fatalf("submit 2D c%d: status %d body %v", index+1, status, payload)
+		}
+	}
+	if status, payload := client.do("POST", "/v1/federation/rounds/2d-001/complete", nil); status != 200 {
+		t.Fatalf("complete 2D: status %d body %v", status, payload)
+	}
+	status, published := client.do("POST", "/v1/federation/rounds/2d-001/publish", nil)
+	if status != 200 {
+		t.Fatalf("publish 2D: status %d body %v", status, published)
+	}
+	// The publish response is the artifact object itself.
+	artifact := published
+	if _, ok := artifact["adapter_a"]; ok {
+		t.Errorf("2D artifact has adapter_a")
+	}
+	for _, key := range []string{"schema", "round_id", "strategy", "base_model", "dimension", "adapter_shape", "selected", "vector", "digest", "created_at", "signature", "key_id", "signature_payload"} {
+		if _, ok := artifact[key]; !ok {
+			t.Errorf("2D artifact missing key %q", key)
+		}
+	}
+	if len(artifact) != 13 {
+		t.Errorf("2D signed artifact has %d keys (%v), want 13", len(artifact), sortedKeysAny(artifact))
+	}
+	verifyArtifactSignatureInTest(t, artifact, key)
+}
+
+func TestHTTPRestartPersistsPublishedArtifact(t *testing.T) {
+	dir := t.TempDir()
+	key := []byte("http-restart-key")
+	newCoordinator := func() (*federation.Coordinator, error) {
+		return federation.NewCoordinatorWithOptions(federation.Options{StateDir: dir, ArtifactKey: key})
+	}
+
+	coordinator1, err := newCoordinator()
+	if err != nil {
+		t.Fatalf("first coordinator: %v", err)
+	}
+	server1, client1 := newConfiguredServer(t, coordinator1, serverConfig{metrics: newMetrics(), logger: discardLogger()})
+	adapterA := httpAdapterA()
+	vectors := [][]float64{httpVector(64, 0.1), httpVector(64, -0.1), httpVector(64, 0.2)}
+	artifact1 := startPublishedRound(t, client1, "", "http-restart-001", adapterA, vectors)
+	verifyArtifactSignatureInTest(t, artifact1, key)
+	server1.Close()
+
+	// Restart with the same state dir and key: the published round and its
+	// signature survive, and re-publishing is still 409.
+	coordinator2, err := newCoordinator()
+	if err != nil {
+		t.Fatalf("reload coordinator: %v", err)
+	}
+	server2, client2 := newConfiguredServer(t, coordinator2, serverConfig{metrics: newMetrics(), logger: discardLogger()})
+	defer server2.Close()
+
+	status, got := client2.do("GET", "/v1/federation/rounds/http-restart-001", nil)
+	if status != 200 {
+		t.Fatalf("GET round after restart: status %d body %v", status, got)
+	}
+	roundArtifact, ok := got["artifact"].(map[string]any)
+	if !ok {
+		t.Fatalf("GET round after restart has no artifact: %v", got)
+	}
+	for _, key := range []string{"signature", "key_id", "signature_payload", "adapter_a", "vector", "digest"} {
+		if !jsonEqual(t, roundArtifact[key], artifact1[key]) {
+			t.Errorf("GET round after restart artifact[%q] differs from before restart", key)
+		}
+	}
+	if roundArtifact["adapter_shape"] == nil {
+		t.Errorf("GET round after restart lost adapter_shape")
+	}
+	verifyArtifactSignatureInTest(t, roundArtifact, key)
+
+	if status, payload := client2.do("POST", "/v1/federation/rounds/http-restart-001/publish", nil); status != 409 {
+		t.Errorf("re-publish after restart: status %d body %v, want 409", status, payload)
+	}
+	// The metrics endpoint works after restart with a fresh in-memory counter set.
+	status, metrics := client2.do("GET", "/v1/federation/metrics", nil)
+	if status != 200 {
+		t.Fatalf("GET metrics after restart: status %d body %v", status, metrics)
+	}
+	if metrics["rounds_started"] != float64(0) || metrics["rounds_published"] != float64(0) {
+		t.Errorf("metrics after restart = %v, want in-memory counters reset", metrics)
+	}
+}
+
+func TestHTTPDimensionMustMatchAdapterBProduct(t *testing.T) {
+	client := newConfiguredClient(t, federation.NewCoordinator(), serverConfig{metrics: newMetrics(), logger: discardLogger()})
+	body := mustBody(t, map[string]any{
+		"round_id": "dim-http", "participants": []string{"c1", "c2"}, "strategy": "fedavg",
+		"base_model": "b", "dimension": 32,
+		"adapter_shape": map[string]any{"a": []int{4, 16}, "b": []int{16, 4}},
+		"adapter_a":     httpAdapterA(),
+	})
+	if status, payload := client.do("POST", "/v1/federation/rounds", body); status != 400 {
+		t.Errorf("dimension mismatch: status %d body %v, want 400", status, payload)
+	}
+	// The consistent 64-dim real path still works end to end.
+	vectors := [][]float64{httpVector(64, 0.1), httpVector(64, -0.1), httpVector(64, 0.2)}
+	artifact := startPublishedRound(t, client, "", "dim-http-ok", httpAdapterA(), vectors)
+	if artifact["dimension"] != float64(64) {
+		t.Errorf("published dimension = %v, want 64", artifact["dimension"])
+	}
+}
+
+// ---------------------------------------------------------------------------
+// TLS smoke (FL_TLS_CERT + FL_TLS_KEY -> ServeTLS)
+// ---------------------------------------------------------------------------
+
+func TestTLSSmoke(t *testing.T) {
+	certPath, keyPath := writeSelfSignedCert(t)
+	key := []byte("tls-signing-key")
+	coordinator, err := federation.NewCoordinatorWithOptions(federation.Options{ArtifactKey: key})
+	if err != nil {
+		t.Fatalf("NewCoordinatorWithOptions: %v", err)
+	}
+	addr := fmt.Sprintf("127.0.0.1:%d", freeTCPPort(t))
+	cfg := serverConfig{
+		addr:        addr,
+		authToken:   "tls-token",
+		artifactKey: key,
+		metrics:     newMetrics(),
+		logger:      discardLogger(),
+		tlsCert:     certPath,
+		tlsKey:      keyPath,
+		verbose:     false,
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- serve(ctx, cfg, coordinator) }()
+
+	client := &http.Client{
+		Timeout: 5 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+		},
+	}
+	base := "https://" + addr
+	waitForHTTPS(t, base+"/health", client)
+
+	status, payload, err := doTLS(client, base, "GET", "/v1/federation/status", nil, map[string]string{"Authorization": "Bearer tls-token"})
+	if err != nil {
+		t.Fatalf("GET status over TLS: %v", err)
+	}
+	if status != 200 || payload["status"] != "ok" {
+		t.Errorf("GET status over TLS: status %d body %v", status, payload)
+	}
+	if status, payload, err := doTLS(client, base, "GET", "/v1/federation/status", nil, nil); err != nil || status != 401 {
+		t.Errorf("GET status over TLS without token: status %d body %v err %v, want 401", status, payload, err)
+	}
+
+	adapterA := httpAdapterA()
+	vectors := [][]float64{httpVector(64, 0.2), httpVector(64, -0.4), httpVector(64, 0.6)}
+	artifact := startPublishedRound(t, &testClient{t: t, base: base, http: client}, "tls-token", "tls-001", adapterA, vectors)
+	verifyArtifactSignatureInTest(t, artifact, key)
+
+	// The metrics endpoint is reachable over TLS with auth.
+	status, payload, err = doTLS(client, base, "GET", "/v1/federation/metrics", nil, map[string]string{"Authorization": "Bearer tls-token"})
+	if err != nil || status != 200 {
+		t.Errorf("GET metrics over TLS: status %d body %v err %v, want 200", status, payload, err)
+	}
+
+	cancel()
+	client.CloseIdleConnections()
+	select {
+	case err := <-serveErr:
+		if err != nil {
+			t.Errorf("serve returned %v after shutdown, want nil", err)
+		}
+	case <-time.After(12 * time.Second):
+		t.Errorf("serve did not shut down after context cancellation")
+	}
+}
+
+// doTLS performs an HTTPS request and decodes the JSON body.
+func doTLS(client *http.Client, base, method, path string, body []byte, headers map[string]string) (int, map[string]any, error) {
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequest(method, base+path, reader)
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	for key, value := range headers {
+		req.Header.Set(key, value)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return 0, nil, err
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return 0, nil, fmt.Errorf("invalid JSON %q: %w", raw, err)
+	}
+	return resp.StatusCode, payload, nil
+}
+
+// ---------------------------------------------------------------------------
+// Request logging must not record bodies, headers, tokens, or vectors
+// ---------------------------------------------------------------------------
+
+func TestRequestLoggingHasNoSecrets(t *testing.T) {
+	var logBuffer bytes.Buffer
+	coordinator := federation.NewCoordinator()
+	client := newConfiguredClient(t, coordinator, serverConfig{
+		authToken: "super-secret-token",
+		metrics:   newMetrics(),
+		logger:    log.New(&logBuffer, "", 0),
+	})
+	authorize := map[string]string{"Authorization": "Bearer super-secret-token"}
+
+	body := mustBody(t, map[string]any{
+		"round_id": "log-round", "participants": []string{"c1", "c2"}, "strategy": "fedavg",
+		"base_model": "b", "dimension": 2,
+		"adapter_shape": map[string]any{"a": []int{2, 2}, "b": []int{1, 2}},
+	})
+	if status, payload := client.doHeaders("POST", "/v1/federation/rounds", body, authorize); status != 201 {
+		t.Fatalf("create log-round: status %d body %v", status, payload)
+	}
+	vector := []float64{3.14159265358979, 2.718281828459045}
+	if status, payload := client.doHeaders("POST", "/v1/federation/rounds/log-round/updates", mustBody(t, map[string]any{
+		"client_id": "c1", "vector": vector, "digest": httpDigest(t, vector),
+	}), authorize); status != 202 {
+		t.Fatalf("submit log-round c1: status %d body %v", status, payload)
+	}
+
+	logs := logBuffer.String()
+	for _, needle := range []string{"super-secret-token", "3.14159265358979", "2.718281828459045", "Authorization"} {
+		if strings.Contains(logs, needle) {
+			t.Errorf("request log leaks %q:\n%s", needle, logs)
+		}
+	}
+	for _, needle := range []string{"log-round", "status=201", "status=202"} {
+		if !strings.Contains(logs, needle) {
+			t.Errorf("request log missing %q:\n%s", needle, logs)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Configuration: TLS flags, defaults, and empty artifact key
+// ---------------------------------------------------------------------------
+
+func TestLoadConfigTLSAndEnv(t *testing.T) {
+	t.Setenv("FL_TLS_CERT", "cert.pem")
+	t.Setenv("FL_TLS_KEY", "")
+	if _, err := loadConfig(); err == nil {
+		t.Errorf("one-sided FL_TLS_CERT/FL_TLS_KEY accepted")
+	}
+	t.Setenv("FL_TLS_CERT", "")
+	t.Setenv("FL_TLS_KEY", "key.pem")
+	if _, err := loadConfig(); err == nil {
+		t.Errorf("one-sided FL_TLS_KEY/FL_TLS_CERT accepted")
+	}
+	t.Setenv("FL_TLS_CERT", "cert.pem")
+	t.Setenv("FL_TLS_KEY", "key.pem")
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatalf("loadConfig with both TLS files: %v", err)
+	}
+	if cfg.tlsCert != "cert.pem" || cfg.tlsKey != "key.pem" {
+		t.Errorf("TLS paths = %q/%q, want cert.pem/key.pem", cfg.tlsCert, cfg.tlsKey)
+	}
+
+	t.Setenv("FL_ADDR", "127.0.0.1:9099")
+	t.Setenv("FL_STATE_DIR", "/tmp/fl-state-test")
+	t.Setenv("FL_AUTH_TOKEN", "tok")
+	t.Setenv("FL_ARTIFACT_KEY", "secret")
+	t.Setenv("FL_TLS_CERT", "")
+	t.Setenv("FL_TLS_KEY", "")
+	cfg, err = loadConfig()
+	if err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	if cfg.addr != "127.0.0.1:9099" {
+		t.Errorf("addr = %q, want 127.0.0.1:9099", cfg.addr)
+	}
+	if cfg.stateDir != "/tmp/fl-state-test" {
+		t.Errorf("stateDir = %q, want /tmp/fl-state-test", cfg.stateDir)
+	}
+	if cfg.authToken != "tok" {
+		t.Errorf("authToken = %q, want tok", cfg.authToken)
+	}
+	if string(cfg.artifactKey) != "secret" {
+		t.Errorf("artifactKey = %q, want secret", cfg.artifactKey)
+	}
+
+	// An empty FL_ARTIFACT_KEY means unsigned artifacts.
+	t.Setenv("FL_ARTIFACT_KEY", "")
+	cfg, err = loadConfig()
+	if err != nil {
+		t.Fatalf("loadConfig with empty key: %v", err)
+	}
+	if cfg.artifactKey != nil {
+		t.Errorf("artifactKey = %q for an empty FL_ARTIFACT_KEY, want nil", cfg.artifactKey)
 	}
 }
