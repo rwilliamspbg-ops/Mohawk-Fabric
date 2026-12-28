@@ -18,13 +18,17 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/core-Apache--2.0-blue" alt="Core license"></a>
   <a href="https://github.com/rwilliamspbg-ops/mohawk-fabric-afxd"><img src="https://img.shields.io/badge/plugin-AGPL--3.0-orange?label=separate%20repo" alt="Plugin license"></a>
   <img src="https://img.shields.io/badge/Phase%202-verified-green" alt="Phase 2 verified">
-  <img src="https://img.shields.io/badge/FL%20Beta-in%20progress-amber" alt="FL Beta in progress">
+  <img src="https://img.shields.io/badge/FL%20Beta-accepted-green" alt="FL Beta accepted">
 </p>
 
 > **Status.** Phase 1 import and the Phase 2 verification harnesses are in place;
 > CI is green. Phase 2 runs as a separate gate because it needs an RPC-enabled
-> llama.cpp build and a GGUF. **The FL Beta orchestration slice passes (14/14,
-> 0 failed, 2 notes); full FL Beta acceptance is not accepted yet.**
+> llama.cpp build and a GGUF. **The FL Beta full real gate PASSES (6/6 scenarios,
+> 233 PASS lines, 0 failed/notes/unverified):** HF Transformers+PEFT trainer -> Go
+> coordinator -> merged adapter -> GGUF -> llama.cpp engine, including persistence,
+> signing, auth, metrics, tamper, restart, and fail-closed negatives. The fast 2D
+> orchestration harness remains 14/14, 0 failed, 2 notes. FL Beta is accepted for
+> its Beta scope (tiny/LoRA, 2-3 LAN clients, localhost/token, no WAN/plugin/full-model).
 
 ---
 
@@ -38,7 +42,7 @@ and measurable Beta gates over vague claims.
 
 The product is deliberately honest about maturity. Inference wiring, split
 placement, failover, authz, and parity have local verification evidence. FL
-Beta's orchestration slice passes; full FL Beta is still being accepted.
+Beta's full real gate passes (6/6 scenarios, 233 real-gate PASS lines); it is accepted for its Beta scope.
 Throughput, latency, WAN, and production-readiness
 claims are not made from tiny loopback runs or warmed builds.
 
@@ -50,7 +54,7 @@ claims are not made from tiny loopback runs or warmed builds.
 | Inference engine | Ghostlink (MIT), imported at `f024f9d`; llama.cpp/ggml-rpc runtime | Integrated for Phase 2 harnesses |
 | Workers | External RPC-enabled llama.cpp workers / ggml-rpc | Used by Phase 2 harnesses; not built by this repo |
 | Plugin | AF_XDP datapath, AGPL-3.0, separate repository/process, optional | Separate; not required by core |
-| FL Beta | Coordinator/trainer/aggregation design and acceptance harness; **orchestration slice PASS** | **Not accepted** (production runtime/engine/contract integration open) |
+| FL Beta | Full real gate PASS (6/6 scenarios, 233 PASS lines) + 2D orchestration 14/14 | **Accepted (Beta scope)**; remote/mTLS/WAN/plugin/full-model out of scope |
 | GUI / full production surface | Product-scope surface | Not complete in this repository |
 
 ---
@@ -69,7 +73,7 @@ scale, or production readiness.
 | API-key authz | PASS | `make authz`: missing/wrong key 401, correct key 200, `/health` public 200 in this build; 3/3 |
 | Single-node parity | PASS | `make parity` `--trials 3`: identical model id/content/usage, genuine split evidence; earlier JSON-backed runs 27/27 identical |
 | Phase 2 gate | PASS | `make phase2` runs failover, authz, and parity |
-| FL Beta | Orchestration slice PASS (14/14, 0 failed, 2 notes); full Beta not accepted | Contract/harness pass; production runtime/engine/contract gaps remain |
+| FL Beta | Full real gate PASS (6/6, 233 PASS lines, 0 failed/notes/unverified) + 2D 14/14, 0 failed, 2 notes | Real HF/PEFT trainer -> Go coordinator -> merged adapter -> GGUF -> llama.cpp engine; restart/auth/signature/tamper/negatives |
 
 Phase 2 details and caveats live in [docs/PHASE2_TWO_NODE.md](docs/PHASE2_TWO_NODE.md),
 [docs/PHASE2_FAILOVER.md](docs/PHASE2_FAILOVER.md),
@@ -128,12 +132,13 @@ or Go `plugin` boundary.
 
 The bridge contract v1.0.0 defines control/orchestration messages
 (`mohawk.node_manifest`, `placement_plan`, `inference_job`,
-`mohawk.federated_round`, and the plugin capability namespace). It does not
-redefine tensor bytes; `ggml-rpc` owns those. The contract/SDK conformance work
-is part of the project scope; the current repository includes the contract,
-schema, examples, hash manifest, and the imported engine/aggregation code.
+`mohawk.federated_round`, `mohawk.federated_adapter.beta`, and the plugin
+capability namespace). It does not redefine tensor bytes; `ggml-rpc` owns those.
+The contract/SDK conformance work is part of the project scope; the current
+repository includes the contract, schema, examples, hash manifest, the real
+adapter artifact, and the imported engine/planner.
 
-### FL Beta data flow (design and harness slice)
+### FL Beta data flow (real Beta path)
 
 ```mermaid
 flowchart LR
@@ -146,18 +151,20 @@ flowchart LR
 ```
 
 FL Beta is scoped to **small models/LoRA adapters on 2–3 LAN clients**. The
-trainer is a thin adapter interface over an existing fine-tuning runtime; the
-product owns orchestration, not the training math. Only update vectors/digests
-(or adapter deltas) leave the client. The coordinator verifies digests, selects
-participants, aggregates with a tested strategy, verifies the result, and
-publishes an adapter/delta with metadata/digest; the engine then loads/re-plans.
+trainer is a thin HF Transformers+PEFT adapter over an existing fine-tuning
+runtime; the product owns orchestration, not the training math. Only update
+vectors/digests (or adapter deltas) leave the client. The coordinator verifies
+digests, selects participants, aggregates with a tested strategy, verifies the
+result, and publishes an adapter/delta with metadata/digest; the engine then
+loads/re-plans.
 
-The published `mohawk.federated_round` contract currently has participants with
-`update_digest`/`bytes` and statuses, but no vector/aggregate/adapter artifact
-message. Extending that contract and integrating the result with the Rust
-engine are gate blockers. The current internal `federationd` API and the tiny
-reference trainer/engine are an orchestration harness slice, not proof of the
-production runtime/engine path.
+The bridge contract v1.0.0 now includes `mohawk.federated_adapter.beta`
+(`adapter_shape`, `adapter_a`, 64-float `vector`, `selected`, LE float64
+`digest`, and optional HMAC `signature`/`signature_payload`/`key_id`). The Go
+`federationd` validates/aggregates/publishes that artifact; the real harness
+materializes the merged PEFT adapter, converts it to a GGUF LoRA, and loads it
+in llama.cpp. The 2D harness remains the fast regression gate; the full real
+gate is `make fl-beta-full`.
 
 **Scope guardrails:** no full-model training, no pre-training, no production
 WAN claims, no plugin requirement, and no merged core/plugin binary. If FL Beta
@@ -176,7 +183,7 @@ See [docs/PHASE3_FL_CONTRACT.md](docs/PHASE3_FL_CONTRACT.md) and
 | 0 | License sign-off, freeze SHAs, inventory, baseline CI | Complete |
 | 1 | Import Ghostlink/Proto, core/contract/CI, plugin boundary | Complete for import/contract |
 | 2 | 2-node split, failover, authz, single-node parity | Verified by separate gate; not in default CI |
-| 3 | FL Beta acceptance; plugin optional and measured | Orchestration slice PASS; full Beta **not accepted** |
+| 3 | FL Beta acceptance; plugin optional and measured | Full real gate PASS; Beta accepted (Beta scope) |
 | 4 | mTLS, focused Lean proofs, fuzzing, SBOM, signed releases | Planned |
 | 5 | Clean-room install and v1.0.0 | Planned |
 
@@ -264,12 +271,20 @@ The scripts accept the same paths through their flags; see the individual docs
 for defaults, timeouts, `--mode raw`, `--kill-worker`, and other options.
 `make phase2` runs failover, authz, and parity.
 
-Run the FL Beta harness (separate gate; orchestration slice passes, full Beta
-not accepted; no llama.cpp required for the tiny reference slice):
+Run the FL Beta gates (separate from default `make verify`/CI; the full real
+gate needs an HF/PEFT Python environment and a llama.cpp checkout):
 
 ```sh
-make fl-beta
+make fl-beta          # fast 2D orchestration harness (14/14, 0 failed, 2 notes)
+make fl-beta-full     # full real gate: HF/PEFT trainer + Go coordinator + llama.cpp engine
 ```
+
+`make fl-beta-full` defaults to `/tmp/flvenv312/bin/python` and
+`/home/ryan/.local/llama/src` when present. For a portable setup, run
+`make fl-real-env` (creates `.venv-fl` and installs `requirements-fl.txt`) and
+set `FL_REAL_PYTHON` / `FL_REAL_LLAMA_SRC`. The real gate is intentionally
+outside the default verify/CI because those external prerequisites are not
+part of the hosted default job.
 
 Run the control-plane skeleton:
 
@@ -304,23 +319,30 @@ loading/running it on small models/LoRA adapters with 2–3 LAN clients.
 
 Current status:
 
-- **Design/contract:** [PHASE3_FL_CONTRACT.md](docs/PHASE3_FL_CONTRACT.md) defines
-  the internal API, digest format, strategies, artifact, and acceptance scenarios.
-- **Harness slice:** a Go `federationd` and a stdlib Python reference trainer/engine
-  exercise 3-client FedAvg, 3-client median with one extreme valid-digest outlier,
-  optional 5-client MultiKrum f=1, negative/fail-closed cases, determinism, and
-  data-locality checks. The real-HTTP harness passes **14/14 suites, 0 failed,
-  2 documented notes** (duplicate/unknown updates rejected/ignored; contract now
-  explicit). It is not part of `make verify`/CI yet.
-- **Not accepted:** the reference trainer is not an existing fine-tuning runtime;
-  the reference engine is not Rust Ghostlink loading a production LoRA adapter;
-  the published contract extension and production persistence/signing/auth/transport
-  are open. The overall FL Beta gate remains **NOT ACCEPTED** until those close
-  and the full harness passes.
+- **Design/contract:** [PHASE3_FL_CONTRACT.md](docs/PHASE3_FL_CONTRACT.md) and
+  [PHASE3_FL_REAL_CONTRACT.md](docs/PHASE3_FL_REAL_CONTRACT.md) define the
+  internal/real API, artifact/digest/signature rules, strategies, persistence,
+  auth/transport boundary, and acceptance scenarios.
+- **Full real gate:** PASS **6/6 scenarios, 233 PASS lines, 0 failed/notes/unverified** —
+  real-1 FedAvg 46, real-2 median/outlier 39, real-3 MultiKrum 43, real-4
+  determinism 10, real-5 restart/auth/metrics/tamper 23, real-6 negatives 44.
+  It uses the real HF Transformers+PEFT trainer (shared frozen A, B-only updates),
+  the Go coordinator (A/B, HMAC signature/key_id, durable state, bearer auth,
+  metrics, tamper), merged adapter -> GGUF LoRA -> llama.cpp `/completion`
+  HTTP 200, restart/survive, 401s, metrics, and fail-closed negatives. The fast
+  2D harness remains **14/14, 0 failed, 2 notes**.
+- **Accepted (Beta scope):** tiny 1-layer Llama, one shared-A LoRA, 2–3 LAN
+  clients (5-client MultiKrum robustness), localhost/token/optional TLS. No
+  full-model training, pre-training, production WAN, plugin requirement, or
+  remote mTLS is claimed.
+- **Not in default CI/verify:** `make fl-beta-full` needs the external HF/PEFT
+  environment and llama.cpp checkout; it is a separate first-class gate with
+  documented prerequisites, not folded into the default hosted job.
 
-If FL Beta does not meet its acceptance criteria by the Phase 3 gate, it stays
-research/off and v1.0 ships inference-only. No throughput or learning-quality
-numbers are claimed by the tiny slice.
+The full gate is `make fl-beta-full` (2D + real); `make fl-beta` is the fast
+2D gate. If the Beta scope criteria are not met, it stays research/off and
+v1.0 ships inference-only. No throughput or learning-quality numbers are claimed
+by the tiny/loopback runs.
 
 ---
 
