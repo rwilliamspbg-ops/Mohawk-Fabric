@@ -43,8 +43,9 @@
 > checklist and remaining risks. These are functional gates, not benchmarks:
 > no real llama.cpp inference was run on this host, and no production WAN,
 > full-model FL, or clean-tag signed-release claim is made yet. A pre-release
-> GitHub release and tag, `v1.0.0-rc.1`, were published 2026-12-28 with unsigned
-> CI build assets; final `v1.0.0` is not tagged or published.
+> GitHub release and tag, `v1.0.0-rc.1`, were published 2026-12-28 with a
+> local EC P-256 signature and attached SBOMs (not KMS/HSM); final `v1.0.0` is
+> not tagged or published.
 
 ---
 
@@ -96,7 +97,7 @@ scale, or production readiness.
 | FL Beta | Full real gate PASS (6/6, 233 PASS lines, 0 failed/notes/unverified) + 2D 14/14, 0 failed, 2 notes | Real HF/PEFT trainer -> Go coordinator -> merged adapter -> GGUF -> llama.cpp engine; restart/auth/signature/tamper/negatives |
 | Gateway control plane | PASS (integration) | `make test-gateway`: 401 auth, routing/OpenAI shape, deterministic placement, fail-closed 503/no in-flight retry, failover to healthy replica, streaming `[DONE]`, audit redaction, metrics, admin key, federation/plugin status, no-workers/capacity, `/ready` |
 | Packaging / clean-room | PASS | `make package-check`, `make gateway-smoke`, `make docker-smoke`; `make cleanroom` 16 PASS / 0 FAIL / 0 SKIP with Gateway; install from tarball/source, Docker, K8s dry-run, Helm template |
-| Security / supply chain | PASS (dry-run) | `make security`: license self-test + 166-file gate, SBOM 3 files/1,041 components, mTLS positive + 3 negatives, Go fuzz 204,549 execs/9 interesting, Rust bounded harness, signing dry-run/verify; final 1.0.0 signing dry-run/verify (9 artifacts) passes, tamper detected |
+| Security / supply chain | PASS (dry-run) | `make security`: license self-test + 166-file gate, SBOM 3 files/1,043 components (521 core, 2 Go, 520 Rust), mTLS positive + 3 negatives, Go fuzz 204,549 execs/9 interesting, Rust bounded harness; rc.1 signed with a local key and SBOMs attached, fresh-release verify OK; final 1.0.0 signing dry-run/verify (9 artifacts) passes, tamper detected |
 | SDK conformance | PASS (9/9) | `make sdk-conformance`: Python 6/6 examples, 8/8 negatives, 9/9 integration; Go 6/6, 8/8, 15/15; Rust 6/6, 8/8, 40/40; TS 6/6, 8/8, 26/26 |
 | GUI | PASS (10/10) | `make test-gui`: self-contained dashboard, assets/endpoint wiring, public endpoints, auth both headers, nodes, optional plugin, federation + FL round, jobs, audit limit, unknown 404; headless screenshots and live Gateway proxy |
 | Gateway E2E | PASS twice | `bash scripts/gateway_e2e.sh`: built CP+Gateway+stub worker; auth/OpenAI/streaming/audit/metrics/federation; worker loss -> fail-closed 502/503 + Retry-After, no in-flight retry |

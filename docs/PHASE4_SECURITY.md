@@ -175,9 +175,9 @@ A's integration and are not claimed as wired in this phase.
 - Outputs (`make sbom`, `build/sbom/`):
   - `mohawk-fabric-go.cdx.json` (2 components: stdlib-only coordinator plus
     its module entry),
-  - `mohawk-fabric-rust.cdx.json` (519 locked Rust components),
-  - `mohawk-fabric-core.cdx.json` (520 components); the three files total
-    1,041 components (the core SBOM does not merge the Go/Rust files).
+  - `mohawk-fabric-rust.cdx.json` (520 locked Rust components),
+  - `mohawk-fabric-core.cdx.json` (521 components); the three files total
+    1,043 components (the core SBOM does not merge the Go/Rust files).
 - Validation (`make sbom-check`, `scripts/sbom.py check`) enforces CycloneDX
   1.6 structure, required metadata/components, unique BOM refs, dependency refs,
   purl schemes, and expected Go/Rust purl prefixes. The generate command also
@@ -218,8 +218,11 @@ A's integration and are not claimed as wired in this phase.
   in this environment.
 - Agent C handoff: sign the final release artifacts/checksums/SBOM that C
   produces (expected layout under `dist/`; confirm exact names/paths with C).
-  The script accepts any flat artifact directory via `--artifacts`. No production
-  release has been signed in this task; the path is runnable and verified.
+  The script accepts any flat artifact directory via `--artifacts`. The
+  `v1.0.0-rc.1` GitHub release was signed on 2026-12-28 with a persistent
+  local EC P-256 key; the signed bundle and SBOMs verify from the release. No
+  production `v1.0.0` release has been signed; production KMS/HSM/OIDC signing
+  remains.
 - Make usage: `make sign-release` is a dry run (it refreshes the dry-run bundle
   with `--force`). For a persistent-key publish:
   `make sign-release RELEASE_DRY_RUN=0 SIGN_EXTRA="--artifacts dist --key /path/key"`.
@@ -288,10 +291,10 @@ timeout.
 | mTLS reusable package + demo + tests | implemented | `make test-mtls`, `make mtls-demo` PASS |
 | mTLS hooks/interface for A | documented, not wired into Go | §2.2/2.3, cross-agent request |
 | Cert generation/renewal/rotation docs | implemented/runner documented | `gen_certs.sh`, `--renew`, `SECURITY_ROTATION.md` |
-| SBOM core + validation | implemented | `make sbom`/`sbom-check`, 3 files/1,041 components (520 core, 2 Go, 519 Rust) |
+| SBOM core + validation | implemented | `make sbom`/`sbom-check`, 3 files/1,043 components (521 core, 2 Go, 520 Rust) |
 | SBOM plugin path | documented (separate AGPL artifact) | §3 command |
-| Signed release dry-run/ephemeral | implemented and tested | `sign-release`, verify-only, tamper exit 1 |
-| Persistent publish path | implemented/refuses ephemeral | `--publish --key` OK; no-key exit 2; verify-only OK |
+| Signed release dry-run/ephemeral | implemented/tested | `sign-release`, verify-only, tamper exit 1 |
+| Persistent publish path | rc.1 published with local key | `--publish --key` OK; no-key exit 2; fresh-release verify-only OK; SBOMs attached |
 | Fuzz Go/Rust compile and bounded runs | implemented | `make fuzz`, results §5 |
 | AGPL gate intact + manifests/lockfiles | implemented | self-test and `make verify` |
 | `security.yml` CI | added | license/SBOM/fuzz/mtls/sign jobs |
@@ -299,10 +302,13 @@ timeout.
 | Production WAN/full-model/remote-plugin claims | none | §0, scope |
 
 Final local verification (2026-12-28): `make verify` exit 0; `make security` exit 0
-(license self-test, 164-file gate, 3-file/1,041-component SBOM, mTLS demo PASS,
+(license self-test, 166-file gate, 3-file/1,043-component SBOM, mTLS demo PASS,
 Go fuzz 21s/112,493 execs with no crash, Rust harness bounded run no panic,
-dry-run signing/verification OK). Publish without `--key` exits 2; publish with a
-key verifies; tampered bundles and invalid SBOMs both exit 1; `security.yml`
+dry-run signing/verification OK). The `v1.0.0-rc.1` release was signed with a
+persistent local key and its SBOMs attached; a fresh GitHub release download
+passes `--verify-only` (13 artifacts) and SBOM check (3 files/1,043 components),
+with no private key in the release. Publish without `--key` exits 2; publish with
+a key verifies; tampered bundles and invalid SBOMs both exit 1; `security.yml`
 parses with jobs `license-gate`, `sbom`, `fuzz`, `mtls`, `sign-release`.
 
 ## 8. Open risks and limitations

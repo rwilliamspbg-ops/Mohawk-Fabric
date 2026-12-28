@@ -82,9 +82,11 @@ RELEASE_DRY_RUN ?= 1
 license-self-test:
 	$(PY) scripts/check_core_licenses.py --self-test
 
+SBOM_VERSION ?= 1.0.0-rc.1
+
 sbom:
 	@mkdir -p $(SBOM_DIR)
-	$(PY) scripts/sbom.py all --out $(SBOM_DIR)
+	$(PY) scripts/sbom.py all --out $(SBOM_DIR) --version $(SBOM_VERSION)
 
 sbom-check:
 	$(PY) scripts/sbom.py check --dir $(SBOM_DIR)

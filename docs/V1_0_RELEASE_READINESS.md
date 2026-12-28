@@ -13,7 +13,8 @@ hooks, SDKs, and GUI work are implemented; the remaining items are
 real-inference end-to-end proof, the multi-node tensor-split execution decision,
 mTLS wiring, final clean-tag signing, and arm64 execution. See §4 and §6.
 This tag is a source snapshot for review/build, not a signed final release. A
-GitHub pre-release with unsigned CI build assets was published 2026-12-28.
+GitHub pre-release was published 2026-12-28 with a local EC P-256 signature and
+attached SBOMs; final `v1.0.0` is not signed or tagged.
 
 ---
 
@@ -41,7 +42,7 @@ clean-tag signed release; arm64 execution; production security audit.
 
 | Command | Result | Notes |
 | --- | --- | --- |
-| `make verify` | **exit 0** | lint (rustfmt/clippy `-D warnings`, go vet), Go+Rust tests, contract 6 examples/8 artifacts, license gate 164 files |
+| `make verify` | **exit 0** | lint (rustfmt/clippy `-D warnings`, go vet), Go+Rust tests, contract 6 examples/8 artifacts, license gate 166 files |
 | `make test-gateway` | **exit 0** | auth missing/wrong 401, routing/OpenAI shape, deterministic placement, fail-closed no in-flight retry (worker hit count 1), failover to healthy replica, streaming SSE/`[DONE]`, validation, audit redaction, metrics, admin key, federation/plugin status, no-workers/capacity, `/ready`; placement parity with Rust error strings |
 | `make test-gui` | **exit 0, 10/10** | self-contained HTML, assets/endpoint wiring, public endpoints, auth 401/200 with both headers, 3-node shape, optional plugin, federation + FL round 2/3, 3 jobs, audit limit, unknown 404 |
 | `scripts/gateway_e2e.sh` | PASS twice | real built CP+Gateway+stub worker; auth/OpenAI/streaming/audit/metrics/federation; worker loss -> fail-closed 502/503 + Retry-After, no in-flight retry. Uses ephemeral ports; a stale clean-room control plane on :18081 caused one false 502 before the fix |
@@ -50,7 +51,8 @@ clean-tag signed release; arm64 execution; production security audit.
 | `make docker-smoke` | **exit 0** | Docker build/smoke: CP+Gateway+mock worker, auth 401, registration, `/ready`, `/v1/models`, chat, non-root |
 | `scripts/gateway_e2e.sh` | **PASS twice** | builds CP+Gateway+stub worker; asserts auth/routing/OpenAI/streaming/audit/metrics/federation-disabled; stops worker and asserts fail-closed 502/503 + `Retry-After: 2` + `/ready` 503. SKIPPED if `GATEWAY_E2E_WORKER_URL` is set (real bridge worker not exercised here) |
 | `make sdk-conformance` | **exit 0, 9/9** | Python 6/6 examples, 8/8 negatives, 9/9 integration; Go 6/6, 8/8, 15/15; Rust 6/6, 8/8, 40/40; TS 6/6, 8/8, 26/26; per-SDK test suites and compile checks |
-| `make security` | **exit 0** | license self-test + 166-file gate; SBOM 3 files/1,041 components (520 core, 2 Go, 519 Rust); mTLS demo PASS + 3 negative paths; Go fuzz 204,549 execs/9 interesting, no crash; Rust bounded harness no panic; signing dry-run + verify OK |
+| `make security` | **exit 0** | license self-test + 166-file gate; SBOM 3 files/1,043 components (521 core, 2 Go, 520 Rust); mTLS demo PASS + 3 negative paths; Go fuzz 204,549 execs/9 interesting, no crash; Rust bounded harness no panic; signing dry-run + verify OK |
+| rc.1 release signing/SBOM | **PASS** | persistent local EC P-256 key; 13-artifact manifest; fresh GitHub release `--verify-only` OK; SBOM 3 files/1,043 components; no private key in release |
 | Final release signing dry-run | **PASS** | `VERSION=1.0.0` sign/verify over `release/1.0.0` (9 artifacts, manifest OK); tampered copy detected; ephemeral key, not for publication |
 | `make package-check` | **exit 0** | current `release/1.0.0` (control-plane + Gateway): tarball checksums/layout/no weights/paths, amd64+arm64 ELF, Gateway full-stack smoke with mock worker |
 | `make cleanroom` | **PASS 16 / FAIL 0 / SKIP 0 with Gateway** | C rerun 2026-12-28; log `deploy/evidence/clean-room.log`; includes tarball Gateway install, Docker CP+Gateway, kubectl optional gateway, Helm, and weight/AGPL/path scans |
