@@ -20,9 +20,11 @@ remain open (see "Not included").
 
 The CI package workflow run **52328678358** completed successfully (verify,
 package, docker, cleanroom). The GitHub release has 17 assets: 12 signed
-artifacts (including `signing.crt`) plus `SHA256SUMS`, `SHA256SUMS.sig`,
-`manifest.json`, and `manifest.json.sig`. The signing manifest records 13
-artifacts (the 12 plus the certificate), version `1.0.0-rc.1`, commit
+release artifacts (the build tarballs, deployment bundle, packaging manifest,
+version/license files, clean-room log, and three SBOMs), `signing.crt`, and
+`SHA256SUMS`, `SHA256SUMS.sig`, `manifest.json`, and `manifest.json.sig`.
+The signing manifest records 13 artifacts (the 12 release artifacts plus
+`signing.crt`), version `1.0.0-rc.1`, commit
 `9a6076c552a4cb25e60195f4200b35d01f7eaebe`, and the signing-certificate
 fingerprint. Three CycloneDX SBOMs (1,043 components total) are attached.
 
