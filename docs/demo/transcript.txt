@@ -1,0 +1,49 @@
+Mohawk Fabric — local demo walkthrough
+======================================
+
+Setup (one shell can show the sequence; this demo runs the pieces on loopback)
+---------------------------------------------------------------------------
+
+$ make gateway
+go build -o tmp/mohawk-control-plane .
+go build -o tmp/mohawk-gateway ./cmd/gateway
+
+# terminal 1 — deterministic mock inference worker (no model weights)
+$ python3 deploy/mock-worker/main.py --host 127.0.0.1 --port 18081
+mock worker listening on http://127.0.0.1:18081 model=mock-local
+
+# terminal 2 — internal control plane (placement/registry; keep on loopback)
+$ CONTROL_PLANE_ADDR=127.0.0.1:18080 ./control-plane/tmp/mohawk-control-plane
+listening on 127.0.0.1:18080
+
+# terminal 3 — Gateway (API key; loopback/trusted operator mode for this demo)
+$ GATEWAY_ADDR=127.0.0.1:18000 \
+> GATEWAY_API_KEYS='<redacted>' \
+> GATEWAY_CONTROL_PLANE_URL=http://127.0.0.1:18080 \
+> ./control-plane/tmp/mohawk-gateway
+listening on 127.0.0.1:18000
+
+$ curl -fsS http://127.0.0.1:18000/health
+{"service":"mohawk-gateway","status":"ok","time":"2026-12-28T16:10:46.920755289Z","version":"1.0.0"}
+
+$ curl -fsS -H "X-API-Key: <redacted>" http://127.0.0.1:18000/v1/models
+{"data":[{"created":1798474106,"id":"mock-local","object":"model","owned_by":"mohawk"}],"object":"list"}
+
+# register the mock worker/model with the Gateway (admin key in real setups)
+$ curl -fsS -X POST http://127.0.0.1:18000/api/nodes \
+> -H "X-API-Key: <redacted>" -H "X-Admin-Key: <redacted>" \
+> -H 'Content-Type: application/json' \
+> -d '{"schema":"mohawk.node_manifest","node_id":"mock-local","url":"http://127.0.0.1:18081","capabilities":{"os":"linux","arch":"amd64","cpu_cores":2,"ram_bytes":2000000000,"transports":["ggml-rpc"],"max_layers":8,"max_model_bytes":1000000000}}'
+{"count":1,"nodes":[{"node_id":"mock-local","url":"http://127.0.0.1:18081","transport":"ggml-rpc","max_layers":8,"max_model_bytes":1000000000,"cpu_cores":2,"ram_bytes":2000000000,"healthy":true,"last_checked":"2026-12-28T16:10:46.647248553Z"}]}
+
+# terminal 4 — operator dashboard (proxies the live Gateway)
+$ python3 gui/mock_server.py --host 127.0.0.1 --port 18011 \
+> --api-key "$GATEWAY_API_KEYS" \
+> --upstream http://127.0.0.1:18000
+Mohawk Fabric GUI on http://127.0.0.1:18011 (proxying http://127.0.0.1:18000)
+Static assets: gui/  |  API: upstream proxy
+
+Note: the mock worker is a deterministic stub, not an inference engine. It
+exists to exercise routing, auth, placement, and the OpenAI-compatible surface.
+For real generation, point a node at an RPC-enabled llama.cpp worker (or a
+real GGUF model) and register it; no model weights are bundled here.

@@ -47,6 +47,16 @@
 > local EC P-256 signature and attached SBOMs (not KMS/HSM); final `v1.0.0` is
 > not tagged or published.
 
+### 60-second walkthrough
+
+![Mohawk Fabric setup, run, and use walkthrough](docs/demo/mohawk-demo.gif)
+
+*48-second local demo: build and start the mock worker, control plane, and
+Gateway; open the live operator dashboard; send an OpenAI-compatible chat
+completion. The mock worker is a deterministic stub, not an inference engine;
+no model weights are bundled. [MP4 (full quality)](docs/demo/mohawk-demo.mp4)
+· [regenerate](docs/demo/README.md)*
+
 ---
 
 ## Why Mohawk Fabric
