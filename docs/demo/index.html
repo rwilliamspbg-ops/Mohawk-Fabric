@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mohawk Fabric — setup, run, use</title>
+<style>
+  :root {
+    --bg: #08101f;
+    --panel: #0e1830;
+    --panel-2: #12203c;
+    --line: #22345c;
+    --text: #e8eefc;
+    --muted: #9fb2d4;
+    --faint: #6f82a8;
+    --accent: #62b4ff;
+    --green: #58d6a4;
+    --yellow: #ffd479;
+    --red: #ff7b8a;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    color: var(--text);
+    font: 14px/1.4 Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif;
+    background:
+      radial-gradient(1100px 600px at 15% -10%, rgba(70, 140, 255, .18), transparent 60%),
+      radial-gradient(900px 500px at 100% 0%, rgba(60, 220, 170, .10), transparent 55%),
+      var(--bg);
+    overflow: hidden;
+  }
+  header {
+    height: 76px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 0 22px;
+    border-bottom: 1px solid rgba(34, 52, 92, .9);
+    background: rgba(8, 16, 31, .78);
+    backdrop-filter: blur(10px);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 750; letter-spacing: .01em; white-space: nowrap; }
+  .brand .mark {
+    width: 30px; height: 30px; border-radius: 9px;
+    display: grid; place-items: center;
+    background: linear-gradient(145deg, #1b4d8f, #0d2444);
+    border: 1px solid #35679f;
+    color: #a9d4ff;
+    font-size: 18px;
+  }
+  .title { font-weight: 650; white-space: nowrap; }
+  .title span { color: var(--muted); font-weight: 450; }
+  .steps { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .step {
+    border: 1px solid var(--line);
+    background: #0c1730;
+    color: var(--muted);
+    border-radius: 999px;
+    padding: 7px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .step.active { color: #04101f; background: var(--accent); border-color: var(--accent); }
+  .step:hover { border-color: #3d6ea8; }
+  main {
+    min-height: 0;
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(420px, 39%) 1fr;
+    gap: 16px;
+    padding: 16px 22px 12px;
+  }
+  .card {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: linear-gradient(180deg, rgba(18, 32, 60, .96), rgba(11, 21, 42, .98));
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, .28);
+  }
+  .terminal-card { grid-row: 1 / -1; }
+  .panel-head {
+    height: 42px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    border-bottom: 1px solid rgba(34, 52, 92, .85);
+    background: rgba(9, 19, 39, .9);
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .panel-head .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--green); box-shadow: 0 0 12px rgba(88, 214, 164, .7); }
+  .panel-head .title { color: var(--text); font-weight: 650; }
+  .panel-head .right { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--faint); }
+  #terminal {
+    margin: 0;
+    padding: 14px 16px 18px;
+    overflow: auto;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.48;
+    color: #b9c8e6;
+    tab-size: 2;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  #terminal .cmd { color: #dce9ff; }
+  #terminal .out { color: #93a7c9; }
+  #terminal .note { color: #7f92b5; }
+  #terminal .cursor {
+    display: inline-block; width: 7px; height: 14px; margin-left: 2px;
+    background: var(--accent); vertical-align: -2px;
+    animation: blink 1.1s steps(2, start) infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+  .app-card { min-width: 0; }
+  .view { display: none; min-height: 0; flex: 1; flex-direction: column; }
+  .view.active { display: flex; }
+  .setup-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    padding: 16px;
+  }
+  .status {
+    background: rgba(8, 18, 38, .72);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px;
+    min-width: 0;
+  }
+  .status .top { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+  .status .top .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px rgba(88, 214, 164, .65); }
+  .status .value { margin-top: 8px; font-size: 21px; font-weight: 720; letter-spacing: -.01em; }
+  .status .sub { margin-top: 4px; color: var(--muted); font-size: 12px; }
+  .json-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 16px 16px; }
+  pre.json {
+    margin: 0;
+    min-height: 0;
+    overflow: auto;
+    background: #081122;
+    border: 1px solid rgba(34, 52, 92, .9);
+    border-radius: 12px;
+    padding: 12px;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.45;
+    color: #a9bbd9;
+  }
+  .hint { margin: 0 16px 16px; color: var(--muted); font-size: 12px; }
+  .hint strong { color: var(--text); }
+  .gui-wrap { position: relative; flex: 1; min-height: 0; background: #07101f; }
+  #gui-frame { width: 100%; height: 100%; border: 0; display: block; background: #07101f; }
+  body[data-view="run"] main,
+  body[data-view="use"] main {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  body[data-view="run"] .terminal-card,
+  body[data-view="use"] .terminal-card { display: none; }
+  body[data-view="run"] .app-card,
+  body[data-view="use"] .app-card {
+    min-height: 0;
+    height: 100%;
+  }
+  .chat-shell { display: flex; flex-direction: column; gap: 12px; padding: 16px; min-height: 0; }
+  .chat-topline { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+  .pill { border: 1px solid var(--line); background: #0b1730; border-radius: 999px; padding: 4px 9px; font-family: var(--mono); font-size: 11px; color: #b9c9e8; }
+  .chat-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(260px, .9fr) 1.3fr; gap: 12px; }
+  .chat-pane { min-height: 0; display: flex; flex-direction: column; background: rgba(8, 18, 38, .72); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .chat-pane .head { padding: 10px 12px; border-bottom: 1px solid rgba(34, 52, 92, .85); color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+  .chat-pane .body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+  textarea {
+    width: 100%;
+    min-height: 110px;
+    resize: vertical;
+    background: #081122;
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 11px;
+    font: 13px/1.45 inherit;
+  }
+  textarea:focus { outline: 2px solid rgba(98, 180, 255, .45); border-color: var(--accent); }
+  button {
+    border: 0;
+    border-radius: 10px;
+    padding: 11px 14px;
+    background: linear-gradient(180deg, #6cc0ff, #3f9dff);
+    color: #04101f;
+    font-weight: 750;
+    cursor: pointer;
+  }
+  button:hover { filter: brightness(1.05); }
+  button:disabled { opacity: .55; cursor: wait; }
+  pre.response {
+    margin: 0;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    background: #081122;
+    border: 1px solid rgba(34, 52, 92, .9);
+    border-radius: 10px;
+    padding: 12px;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.45;
+    color: #b8c8e7;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .chat-foot { display: flex; justify-content: space-between; gap: 12px; color: var(--faint); font-size: 11px; padding: 0 4px; }
+  footer {
+    height: 54px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 0 22px;
+    border-top: 1px solid rgba(34, 52, 92, .85);
+    color: var(--muted);
+    font-size: 12px;
+    background: rgba(8, 16, 31, .82);
+  }
+  footer .caption { color: #c6d4ee; }
+  footer .foot-right { margin-left: auto; color: var(--faint); font-size: 11px; white-space: nowrap; }
+  @media (max-width: 1100px) {
+    main { grid-template-columns: 1fr; grid-template-rows: 42vh 1fr; }
+    .terminal-card { grid-row: auto; }
+    .setup-grid { grid-template-columns: 1fr; }
+    .json-grid { grid-template-columns: 1fr; }
+    .chat-main { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="mark">◈</span> Mohawk Fabric</div>
+  <div class="title">Setup, run, use <span>· 60-second local walkthrough</span></div>
+  <nav class="steps" aria-label="Demo sections">
+    <button class="step active" data-view="setup">1 · Setup</button>
+    <button class="step" data-view="run">2 · Run</button>
+    <button class="step" data-view="use">3 · Use</button>
+  </nav>
+</header>
+
+<main>
+  <section class="card terminal-card" aria-label="Setup transcript">
+    <div class="panel-head">
+      <span class="dot"></span>
+      <span class="title">demo-session</span>
+      <span class="right">mock worker · no weights</span>
+    </div>
+    <pre id="terminal"><span class="note">Loading recorded session…</span></pre>
+  </section>
+
+  <section class="card app-card" aria-label="Live demo">
+    <div class="panel-head">
+      <span class="dot"></span>
+      <span class="title" id="app-title">Live setup</span>
+      <span class="right" id="app-live">loopback demo</span>
+    </div>
+
+    <div class="view active" id="view-setup">
+      <div class="setup-grid">
+        <div class="status">
+          <div class="top"><span class="pulse"></span> Gateway</div>
+          <div class="value" id="gw-status">checking…</div>
+          <div class="sub" id="gw-sub">health / version</div>
+        </div>
+        <div class="status">
+          <div class="top"><span class="pulse"></span> Worker / node</div>
+          <div class="value" id="node-status">checking…</div>
+          <div class="sub" id="node-sub">mock-local · ggml-rpc</div>
+        </div>
+        <div class="status">
+          <div class="top"><span class="pulse"></span> Models</div>
+          <div class="value" id="model-status">checking…</div>
+          <div class="sub" id="model-sub">OpenAI /v1/models</div>
+        </div>
+      </div>
+      <div class="json-grid">
+        <pre class="json" id="health-json">{ }</pre>
+        <pre class="json" id="models-json">{ }</pre>
+      </div>
+      <p class="hint"><strong>Live loopback demo:</strong> a mock worker is registered with the Gateway. The mock is a deterministic stub, not an inference engine; swap in llama.cpp/GGUF for real generation.</p>
+    </div>
+
+    <div class="view" id="view-run">
+      <div class="gui-wrap">
+        <iframe id="gui-frame" title="Mohawk Fabric operator dashboard" src="http://127.0.0.1:18011/"></iframe>
+      </div>
+    </div>
+
+    <div class="view" id="view-use">
+      <div class="chat-shell">
+        <div class="chat-topline">
+          <span class="pill">POST /v1/chat/completions</span>
+          <span>OpenAI-compatible · through the Gateway</span>
+        </div>
+        <div class="chat-main">
+          <div class="chat-pane">
+            <div class="head">Request</div>
+            <div class="body">
+              <label for="prompt" style="color:#b9c9e8; font-size:12px;">Prompt</label>
+              <textarea id="prompt">How do I use Mohawk Fabric from a script?</textarea>
+              <button id="send" type="button">Send through Gateway</button>
+              <div class="chat-foot"><span>mock-local</span><span>non-stream</span></div>
+            </div>
+          </div>
+          <div class="chat-pane">
+            <div class="head">Response <span id="http-status" style="text-transform:none; letter-spacing:0;"></span></div>
+            <div class="body" style="padding:0;">
+              <pre class="response" id="response">Send a message to see the live JSON.</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="caption" id="caption">Setup: build, start the mock worker/control plane/Gateway, register <code>mock-local</code>, then open the dashboard.</div>
+  <div class="foot-right">Playwright-recorded · mock worker · no weights</div>
+</footer>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const views = {
+    setup: {
+      title: 'Live setup',
+      caption: 'Setup: build, start the mock worker/control plane/Gateway, register <code>mock-local</code>, then open the dashboard.'
+    },
+    run: {
+      title: 'Live run',
+      caption: 'Run: the operator dashboard shows the Gateway healthy and the mock worker/node registered.'
+    },
+    use: {
+      title: 'Live use',
+      caption: 'Use: OpenAI-compatible /v1/chat/completions through the Gateway. The mock worker echoes; swap in llama.cpp/GGUF for real inference.'
+    }
+  };
+
+  function setView(name) {
+    if (!views[name]) return;
+    document.body.dataset.view = name;
+    document.querySelectorAll('.view').forEach((el) => el.classList.toggle('active', el.id === `view-${name}`));
+    document.querySelectorAll('.step').forEach((el) => el.classList.toggle('active', el.dataset.view === name));
+    $('app-title').textContent = views[name].title;
+    $('caption').innerHTML = views[name].caption;
+    if (name === 'run') {
+      const frame = $('gui-frame');
+      if (frame && !frame.dataset.ready) {
+        frame.addEventListener('load', () => { frame.dataset.ready = '1'; }, { once: true });
+      }
+    }
+  }
+
+  document.querySelectorAll('.step').forEach((btn) => {
+    btn.addEventListener('click', () => setView(btn.dataset.view));
+  });
+
+  function fmt(value) {
+    return JSON.stringify(value, null, 2).replace(/</g, '\\u003c');
+  }
+
+  async function loadSetup() {
+    try {
+      const [health, models, nodes] = await Promise.all([
+        fetch('/demo/health').then((r) => r.json()),
+        fetch('/demo/models').then((r) => r.json()),
+        fetch('/demo/nodes').then((r) => r.json())
+      ]);
+      $('gw-status').textContent = health.status === 'ok' ? 'live' : 'degraded';
+      $('gw-sub').textContent = `${health.service} · v${health.version} · ${health.time}`;
+      $('health-json').textContent = fmt(health);
+
+      const node = nodes.nodes?.[0];
+      $('node-status').textContent = node ? (node.healthy ? 'healthy' : 'unhealthy') : 'no node';
+      $('node-sub').textContent = node ? `${node.node_id} · ${node.transport || 'ggml-rpc'}` : 'register a worker with POST /api/nodes';
+      $('models-json').textContent = fmt(models);
+
+      const ids = (models.data || []).map((m) => m.id).filter(Boolean);
+      $('model-status').textContent = ids.length ? String(ids.length) : 'none';
+      $('model-sub').textContent = ids.length ? ids.join(', ') : 'GET /v1/models';
+      $('app-live').textContent = 'loopback demo';
+    } catch (err) {
+      $('gw-status').textContent = 'unreachable';
+      $('gw-sub').textContent = String(err);
+      $('health-json').textContent = String(err);
+      $('app-live').textContent = 'stack not running';
+    }
+  }
+
+  async function sendChat() {
+    const button = $('send');
+    const prompt = $('prompt').value.trim();
+    if (!prompt) return;
+    button.disabled = true;
+    button.textContent = 'Sending…';
+    $('http-status').textContent = '';
+    $('response').textContent = 'Waiting for the Gateway…';
+    try {
+      const res = await fetch('/demo/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'mock-local',
+          messages: [{ role: 'user', content: prompt }],
+          max_tokens: 64,
+          stream: false
+        })
+      });
+      const raw = await res.text();
+      let parsed;
+      try { parsed = JSON.parse(raw); } catch { parsed = raw; }
+      $('http-status').textContent = `HTTP ${res.status}`;
+      $('response').textContent = typeof parsed === 'string' ? parsed : fmt(parsed);
+    } catch (err) {
+      $('http-status').textContent = 'network error';
+      $('response').textContent = String(err);
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Send through Gateway';
+    }
+  }
+
+  $('send').addEventListener('click', sendChat);
+  $('prompt').addEventListener('keydown', (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') sendChat();
+  });
+
+  fetch('/transcript.txt').then((r) => r.text()).then((text) => {
+    $('terminal').innerHTML = text
+      .split('\n')
+      .map((line) => {
+        if (!line.trim()) return '<br>';
+        if (line.startsWith('$')) return `<span class="cmd">${escapeHtml(line)}</span>`;
+        if (line.startsWith('#') || /^(Setup|Use|Note:|---|===)/.test(line)) return `<span class="note">${escapeHtml(line)}</span>`;
+        return `<span class="out">${escapeHtml(line)}</span>`;
+      })
+      .join('\n');
+    $('terminal').scrollTop = $('terminal').scrollHeight;
+  }).catch(() => {
+    $('terminal').textContent = 'Could not load /transcript.txt';
+  });
+
+  function escapeHtml(value) {
+    return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  const guiFrame = $('gui-frame');
+  if (guiFrame) {
+    guiFrame.addEventListener('load', () => { guiFrame.dataset.ready = '1'; });
+  }
+
+  setView('setup');
+  loadSetup();
+  setInterval(loadSetup, 5000);
+</script>
+</body>
+</html>
