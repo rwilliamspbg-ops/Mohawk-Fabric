@@ -1,8 +1,11 @@
 # Phase 3: FL Beta acceptance
 
-Status: implementation in progress. The internal API and acceptance harness are
-being built against `PHASE3_FL_CONTRACT.md`; final results are recorded below
-after the harness runs. This is not a claim that FL Beta is accepted yet.
+Status: orchestration slice PASS. The real HTTP harness against the Go
+`federationd` reports 14/14 suites, 0 failed, 2 documented notes. The overall
+FL Beta gate remains NOT ACCEPTED because the production trainer/runtime,
+engine loader, published-contract extension, and production integration are
+still open. Results are recorded below; this is not a claim that full FL Beta
+is accepted.
 
 ## What Phase 3 must decide
 
@@ -56,6 +59,29 @@ runtime/engine path: the reference trainer is not an existing fine-tuning
 runtime, and the reference engine is not Rust Ghostlink loading a LoRA GGUF.
 Those remain gate blockers until integrated and re-accepted.
 
+### Harness results (real HTTP against the Go coordinator)
+
+`python3 scripts/fl_beta_acceptance.py` builds the Go coordinator and drives it
+over HTTP; it does not mock the coordinator. The recorded run:
+
+| Scenario | Result | Evidence |
+| --- | --- | --- |
+| 3-client normal FedAvg | PASS (31 checks) | All 3 updates accepted; aggregate equals the client mean; artifact digest matches; held-out MSE 0.685828 -> 1.81e-13 |
+| 3-client median + extreme valid-digest outlier | PASS (19 checks) | Outlier `[-8, 8]` excluded by median; aggregate equals the coordinate median and the good mean within 1e-6; MSE 0.685828 -> 1.62e-13 (outlier alone 31.74) |
+| 5-client MultiKrum f=1 + outlier | PASS (23 checks) | Selected `[0, 3]`; outlier index 4 excluded; aggregate equals the mean of selected; MSE 0.568205 -> 2.14e-13 (outlier alone 32.07) |
+| Negative cases 4a-4i | PASS (6+6+6+12+11+8+9+10+36 checks) | Bad digest, non-finite, dimension mismatch, duplicate, unknown participant, missing update, publish-before-complete, publish twice, invalid strategy/params all fail closed with documented codes; no artifact published for failed rounds |
+| Determinism repeat | PASS (8 checks) | Aggregate/selected/artifact digest bit-identical; retrained payloads identical; only `created_at` differs |
+| Data locality | PASS (25 checks) | Trainer payloads exactly `client_id`/`vector`/`digest`; no data keys in coordinator requests/round/artifact; blind rebuild matches |
+
+Overall: **14/14 suites, 0 failed, 2 documented notes.** The notes are contract
+ambiguities, not test failures: duplicate/unknown updates are rejected with 409
+and ignored, leaving the round `running`/`planned` so it can complete with valid
+participants. The contract now states that explicitly. Non-finite/dimension/digest
+failures are fatal and mark the round `failed`.
+
+These are tiny synthetic-model results, not benchmarks or production learning
+claims.
+
 ## Commands
 
 ```sh
@@ -74,16 +100,17 @@ part of `make verify`/CI.
 | --- | --- | --- |
 | 1 | Scope/guardrails: tiny/small, adapter-only, no full-model/WAN/plugin | Design; harness uses tiny reference model, no plugin/full-model path |
 | 2 | Thin trainer over an existing runtime; data-local | Open — reference trainer only; production runtime integration missing |
-| 3 | Round lifecycle and clear failures | Slice target; results pending |
-| 4 | Integrity/digest/duplicate/non-finite/dimension | Slice target; results pending |
-| 5 | Aggregation/robustness incl. MultiKrum n>2f+2 | Slice target; results pending |
+| 3 | Round lifecycle and clear failures | Slice PASS (harness) |
+| 4 | Integrity/digest/duplicate/non-finite/dimension | Slice PASS (harness; duplicate/unknown rejected/ignored per updated contract) |
+| 5 | Aggregation/robustness incl. MultiKrum n>2f+2 | Slice PASS (harness) |
 | 6 | Publication digest/metadata and engine load | Partial — artifact/reference engine only; Rust engine loader open |
-| 7 | Determinism/repeatability | Slice target; results pending |
+| 7 | Determinism/repeatability | Slice PASS (harness) |
 | 8 | Production integration/persistence/signing/auth/transport | Open — in-memory harness only |
 
-**Gate result: FL Beta NOT ACCEPTED** until rows 2, 6 (production engine), and
-8 (production integration/contract extension) close and the full harness passes.
-The orchestration slice may pass without making the overall Beta gate green.
+**Gate result: orchestration slice PASS; full FL Beta NOT ACCEPTED** until rows
+2, 6 (production engine), and 8 (production integration/contract extension)
+close and the full harness passes. A green orchestration slice is not proof of
+the production runtime/engine path.
 
 ## Known blockers / next work
 

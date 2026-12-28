@@ -101,10 +101,12 @@ Request:
   of `vector` (8 bytes per element, same order). The client computes this
   deterministically; the coordinator recomputes it.
 - `vector` must be finite, length `dimension`, and unique per client. A
-  duplicate `client_id` -> 409. Unknown participant -> 409. Dimension mismatch
-  or non-finite value -> 422 and round `failed`. Digest mismatch -> 409 and
-  round `failed` (tamper/replay guard).
-- First accepted update moves status `planned` -> `running`.
+  duplicate `client_id` -> 409 and the rejected update is ignored; the round
+  remains `running` and can complete with the valid participants. An unknown
+  participant -> 409 and is ignored; the round remains `planned`/`running`.
+  Non-finite values, dimension mismatches, and digest mismatches are fatal:
+  they return 422/409 and mark the round `failed`. First accepted update moves
+  status `planned` -> `running`.
 
 Success 202:
 

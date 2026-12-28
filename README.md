@@ -23,10 +23,8 @@
 
 > **Status.** Phase 1 import and the Phase 2 verification harnesses are in place;
 > CI is green. Phase 2 runs as a separate gate because it needs an RPC-enabled
-> llama.cpp build and a GGUF. **FL Beta acceptance is in progress and is not
-> accepted yet**; the production runtime, engine loader, and published-contract
-> gaps are documented below. This is a verified scaffold/harness repository, not
-> a production deployment.
+> llama.cpp build and a GGUF. **The FL Beta orchestration slice passes (14/14,
+> 0 failed, 2 notes); full FL Beta acceptance is not accepted yet.**
 
 ---
 
@@ -40,7 +38,8 @@ and measurable Beta gates over vague claims.
 
 The product is deliberately honest about maturity. Inference wiring, split
 placement, failover, authz, and parity have local verification evidence. FL
-Beta is still being accepted. Throughput, latency, WAN, and production-readiness
+Beta's orchestration slice passes; full FL Beta is still being accepted.
+Throughput, latency, WAN, and production-readiness
 claims are not made from tiny loopback runs or warmed builds.
 
 ### At a glance
@@ -51,7 +50,7 @@ claims are not made from tiny loopback runs or warmed builds.
 | Inference engine | Ghostlink (MIT), imported at `f024f9d`; llama.cpp/ggml-rpc runtime | Integrated for Phase 2 harnesses |
 | Workers | External RPC-enabled llama.cpp workers / ggml-rpc | Used by Phase 2 harnesses; not built by this repo |
 | Plugin | AF_XDP datapath, AGPL-3.0, separate repository/process, optional | Separate; not required by core |
-| FL Beta | Coordinator/trainer/aggregation design and acceptance harness | In progress; **not accepted** |
+| FL Beta | Coordinator/trainer/aggregation design and acceptance harness; **orchestration slice PASS** | **Not accepted** (production runtime/engine/contract integration open) |
 | GUI / full production surface | Product-scope surface | Not complete in this repository |
 
 ---
@@ -70,7 +69,7 @@ scale, or production readiness.
 | API-key authz | PASS | `make authz`: missing/wrong key 401, correct key 200, `/health` public 200 in this build; 3/3 |
 | Single-node parity | PASS | `make parity` `--trials 3`: identical model id/content/usage, genuine split evidence; earlier JSON-backed runs 27/27 identical |
 | Phase 2 gate | PASS | `make phase2` runs failover, authz, and parity |
-| FL Beta | In progress / not accepted | Contract and harness slice under development; production runtime/engine/contract gaps remain |
+| FL Beta | Orchestration slice PASS (14/14, 0 failed, 2 notes); full Beta not accepted | Contract/harness pass; production runtime/engine/contract gaps remain |
 
 Phase 2 details and caveats live in [docs/PHASE2_TWO_NODE.md](docs/PHASE2_TWO_NODE.md),
 [docs/PHASE2_FAILOVER.md](docs/PHASE2_FAILOVER.md),
@@ -177,7 +176,7 @@ See [docs/PHASE3_FL_CONTRACT.md](docs/PHASE3_FL_CONTRACT.md) and
 | 0 | License sign-off, freeze SHAs, inventory, baseline CI | Complete |
 | 1 | Import Ghostlink/Proto, core/contract/CI, plugin boundary | Complete for import/contract |
 | 2 | 2-node split, failover, authz, single-node parity | Verified by separate gate; not in default CI |
-| 3 | FL Beta acceptance; plugin optional and measured | In progress; **not accepted** |
+| 3 | FL Beta acceptance; plugin optional and measured | Orchestration slice PASS; full Beta **not accepted** |
 | 4 | mTLS, focused Lean proofs, fuzzing, SBOM, signed releases | Planned |
 | 5 | Clean-room install and v1.0.0 | Planned |
 
@@ -265,8 +264,8 @@ The scripts accept the same paths through their flags; see the individual docs
 for defaults, timeouts, `--mode raw`, `--kill-worker`, and other options.
 `make phase2` runs failover, authz, and parity.
 
-Run the FL Beta harness (separate, in-progress gate; no llama.cpp required for
-the tiny reference slice):
+Run the FL Beta harness (separate gate; orchestration slice passes, full Beta
+not accepted; no llama.cpp required for the tiny reference slice):
 
 ```sh
 make fl-beta
@@ -310,7 +309,9 @@ Current status:
 - **Harness slice:** a Go `federationd` and a stdlib Python reference trainer/engine
   exercise 3-client FedAvg, 3-client median with one extreme valid-digest outlier,
   optional 5-client MultiKrum f=1, negative/fail-closed cases, determinism, and
-  data-locality checks. This slice is not part of `make verify`/CI yet.
+  data-locality checks. The real-HTTP harness passes **14/14 suites, 0 failed,
+  2 documented notes** (duplicate/unknown updates rejected/ignored; contract now
+  explicit). It is not part of `make verify`/CI yet.
 - **Not accepted:** the reference trainer is not an existing fine-tuning runtime;
   the reference engine is not Rust Ghostlink loading a production LoRA adapter;
   the published contract extension and production persistence/signing/auth/transport
