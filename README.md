@@ -43,8 +43,8 @@
 > checklist and remaining risks. These are functional gates, not benchmarks:
 > no real llama.cpp inference was run on this host, and no production WAN,
 > full-model FL, or clean-tag signed-release claim is made yet. A pre-release
-> commit/tag, `v1.0.0-rc.1`, records this integration; final `v1.0.0` is not
-> tagged or published.
+> GitHub release and tag, `v1.0.0-rc.1`, were published 2026-12-28 with unsigned
+> CI build assets; final `v1.0.0` is not tagged or published.
 
 ---
 

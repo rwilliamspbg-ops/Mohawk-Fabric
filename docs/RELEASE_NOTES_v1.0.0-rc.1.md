@@ -8,11 +8,15 @@ AGPL-3.0 repository/process and is not included.
 
 ## Status
 
-This is a **pre-release source snapshot** for integration review and clean-room
-building. It is not a final `v1.0.0` release and is not signed or published as
-one. The integration tree passes the default gates listed below; final release
-signing, arm64 execution, real Gateway inference, sharded execution, and mTLS
-wiring remain open (see "Not included").
+This is a **pre-release GitHub release** for integration review and clean-room
+building, created 2026-12-28 from tag `v1.0.0-rc.1` (commit
+`9a6076c552a4cb25e60195f4200b35d01f7eaebe`). It is not a final `v1.0.0`
+release and is not signed. The integration tree passes the default gates listed
+below; final release signing, arm64 execution, real Gateway inference, sharded
+execution, and mTLS wiring remain open (see "Not included").
+
+The CI package workflow run **52328678358** completed successfully (verify,
+package, docker, cleanroom). Unsigned build tarballs are attached below.
 
 ## Included in this tag
 
@@ -66,9 +70,9 @@ wiring remain open (see "Not included").
   lab PKI are implemented but not production-wired.
 - Final clean-tag signing, arm64 execution, production WAN, full-model FL, or a
   production security audit.
-- Artifacts are build outputs and are gitignored; build them from the tag with
-  `make package` (the `package` workflow uploads workflow artifacts but does not
-  create a GitHub release or sign).
+- Attached build tarballs are unsigned CI outputs from the tagged commit; they
+  are not signed releases. Rebuild/verify locally with `make package` and
+  `make package-check` if you need your own artifacts.
 
 ## Install / verify from the tag
 
@@ -105,3 +109,20 @@ bundled; workers (llama.cpp/GGUF or the mock worker) are external or mocked.
   install on arm64 before a tagged final release.
 - `release/` is build output with `dirty_tree` provenance; build from a clean
   commit/tag before any signed final release.
+## Release assets
+
+Attached from CI package workflow run `52328678358` (commit
+`9a6076c552a4cb25e60195f4200b35d01f7eaebe`, clean tree):
+
+- `mohawk-control-plane_1.0.0_linux_amd64.tar.gz`
+- `mohawk-control-plane_1.0.0_linux_arm64.tar.gz`
+- `mohawk-fabric-deployment-1.0.0.tar.gz`
+- `SHA256SUMS`
+- `packaging-manifest.json` (commit `9a6076c…`, `dirty_tree: false`,
+  components: control-plane + Gateway)
+- `VERSION`, `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`
+- `clean-room.log` (16 PASS / 0 FAIL / 0 SKIP with Gateway)
+
+All tarballs contain `bin/mohawk-control-plane` and `bin/mohawk-gateway`.
+Checksums in `SHA256SUMS` verify. These are unsigned; no signatures or SBOM
+are attached to this pre-release.

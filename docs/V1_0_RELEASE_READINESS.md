@@ -12,7 +12,8 @@ is not tagged or published.** The Gateway/control plane, packaging, security
 hooks, SDKs, and GUI work are implemented; the remaining items are
 real-inference end-to-end proof, the multi-node tensor-split execution decision,
 mTLS wiring, final clean-tag signing, and arm64 execution. See §4 and §6.
-This tag is a source snapshot for review/build, not a signed final release.
+This tag is a source snapshot for review/build, not a signed final release. A
+GitHub pre-release with unsigned CI build assets was published 2026-12-28.
 
 ---
 
