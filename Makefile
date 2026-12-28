@@ -2,7 +2,7 @@ PY ?= python3
 CARGO ?= cargo
 GO ?= go
 
-.PHONY: verify test build lint contract licenses fmt clean
+.PHONY: verify test build lint contract licenses fmt clean two-node
 
 verify: lint test contract licenses
 
@@ -32,3 +32,6 @@ fmt:
 clean:
 	$(CARGO) clean
 	rm -rf control-plane/tmp
+
+two-node:
+	$(PY) scripts/two_node_split_harness.py

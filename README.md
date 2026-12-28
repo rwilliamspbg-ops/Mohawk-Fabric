@@ -34,6 +34,13 @@ make verify   # lint + Go tests, Rust tests, contract hashes/schema/examples, co
 make lint     # clippy -D warnings, go vet, rustfmt check
 ```
 
+### Phase 2.1 two-node harness
+
+`make two-node` runs the local loopback two-worker split-inference harness.
+See [docs/PHASE2_TWO_NODE.md](docs/PHASE2_TWO_NODE.md). It is not part of
+`make verify` because it requires a llama.cpp build with RPC support and a
+GGUF.
+
 Requirements: Rust stable, Go 1.22+ (local pin 1.27.2), Python 3.10+, `jsonschema`.
 
 Run the control-plane stub:
