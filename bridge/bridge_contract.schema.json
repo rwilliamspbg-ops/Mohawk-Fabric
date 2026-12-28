@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rwilliamspbg-ops.github.io/mohawk-fabric/bridge_contract.schema.json",
+  "title": "Mohawk Fabric Bridge Contract",
+  "description": "Contract v1.0.0. Core namespaces use mohawk.*; the optional AF_XDP datapath uses mohawk.datapath.*.",
+  "$defs": {
+    "nodeManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "node_id", "created_at", "capabilities"],
+      "properties": {
+        "schema": { "const": "mohawk.node_manifest" },
+        "node_id": { "type": "string", "minLength": 1 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "capabilities": { "$ref": "#/$defs/capabilities" }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["os", "arch", "cpu_cores", "ram_bytes", "max_model_bytes", "max_layers"],
+      "properties": {
+        "os": { "type": "string", "minLength": 1 },
+        "arch": { "type": "string", "minLength": 1 },
+        "cpu_cores": { "type": "integer", "minimum": 1 },
+        "ram_bytes": { "type": "integer", "minimum": 1 },
+        "accelerators": { "type": "array", "items": { "$ref": "#/$defs/accelerator" } },
+        "transports": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["ggml-rpc", "afxd"] }
+        },
+        "max_model_bytes": { "type": "integer", "minimum": 0 },
+        "max_layers": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "accelerator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["cpu", "cuda", "rocm", "vulkan", "metal", "npu"] },
+        "vram_bytes": { "type": "integer", "minimum": 0 },
+        "compute": { "type": "string" }
+      }
+    },
+    "placementPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "plan_id", "created_at", "model_digest", "total_layers", "nodes"],
+      "properties": {
+        "schema": { "const": "mohawk.placement_plan" },
+        "plan_id": { "type": "string", "minLength": 1 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "model_digest": { "type": "string", "minLength": 1 },
+        "total_layers": { "type": "integer", "minimum": 1 },
+        "nodes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/nodeShard" } }
+      }
+    },
+    "nodeShard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["node_id", "layer_start", "layer_end", "weight_bytes", "transport"],
+      "properties": {
+        "node_id": { "type": "string", "minLength": 1 },
+        "layer_start": { "type": "integer", "minimum": 0 },
+        "layer_end": { "type": "integer", "minimum": 1 },
+        "weight_bytes": { "type": "integer", "minimum": 0 },
+        "transport": { "type": "string", "enum": ["ggml-rpc", "afxd"] }
+      }
+    },
+    "inferenceJob": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "job_id", "plan_id", "model_digest", "created_at", "messages", "max_tokens", "stream", "timeout_ms", "priority"],
+      "properties": {
+        "schema": { "const": "mohawk.inference_job" },
+        "job_id": { "type": "string", "minLength": 1 },
+        "plan_id": { "type": "string", "minLength": 1 },
+        "model_digest": { "type": "string", "minLength": 1 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "messages": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/message" } },
+        "max_tokens": { "type": "integer", "minimum": 1 },
+        "stream": { "type": "boolean" },
+        "timeout_ms": { "type": "integer", "minimum": 1 },
+        "priority": { "type": "integer" }
+      }
+    },
+    "message": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "content"],
+      "properties": {
+        "role": { "type": "string", "enum": ["system", "user", "assistant", "tool"] },
+        "content": { "type": "string" }
+      }
+    },
+    "federatedRound": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "round_id", "created_at", "strategy", "status", "participants"],
+      "properties": {
+        "schema": { "const": "mohawk.federated_round" },
+        "round_id": { "type": "string", "minLength": 1 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "strategy": { "type": "string", "enum": ["fedavg", "median", "trimmed_mean", "multikrum"] },
+        "status": { "type": "string", "enum": ["planned", "running", "aggregated", "verified", "published", "failed"] },
+        "participants": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/participant" } }
+      }
+    },
+    "participant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["client_id"],
+      "properties": {
+        "client_id": { "type": "string", "minLength": 1 },
+        "update_digest": { "type": "string" },
+        "bytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "datapathCapability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "transport", "version"],
+      "properties": {
+        "schema": { "const": "mohawk.datapath_capability" },
+        "transport": { "const": "afxd" },
+        "version": { "type": "string", "minLength": 1 },
+        "unix_socket_default": { "type": "boolean" },
+        "max_frame_bytes": { "type": "integer", "minimum": 1 },
+        "zero_copy": { "type": "boolean" }
+      }
+    }
+  }
+}
