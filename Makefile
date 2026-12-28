@@ -4,7 +4,7 @@ GO ?= go
 
 .PHONY: verify test build lint contract licenses fmt clean
 
-verify: test contract licenses
+verify: lint test contract licenses
 
 test:
 	cd control-plane && $(GO) test ./...

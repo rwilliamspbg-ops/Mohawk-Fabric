@@ -30,7 +30,7 @@ training loop.
 ## Build and verify
 
 ```sh
-make verify   # Go tests, Rust tests, contract hashes/schema/examples, core license gate
+make verify   # lint + Go tests, Rust tests, contract hashes/schema/examples, core license gate
 make lint     # clippy -D warnings, go vet, rustfmt check
 ```
 
