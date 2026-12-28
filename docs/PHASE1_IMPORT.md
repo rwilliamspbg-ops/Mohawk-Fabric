@@ -16,6 +16,9 @@ This phase imports the permissive engine and aggregation components recorded in
 - `benches/` — upstream benchmark targets.
 - Change: crate-level `#![allow(deprecated)]` for the upstream rustls builder
   API; no behavior change.
+- Runtime-state files from the upstream working tree (`api_key.txt`,
+  `sessions.json`, `audit_log.jsonl`, `ghostlink.toml`, `.ghostlink/`) are not
+  imported. `crates/ghost-link/.gitignore` enforces this boundary.
 
 ### Sovereign-Mohawk-Proto MultiKrum (Apache-2.0)
 
