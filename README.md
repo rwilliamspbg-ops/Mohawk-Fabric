@@ -41,6 +41,13 @@ See [docs/PHASE2_TWO_NODE.md](docs/PHASE2_TWO_NODE.md). It is not part of
 `make verify` because it requires a llama.cpp build with RPC support and a
 GGUF.
 
+### Phase 2.2 worker failover
+
+`make failover` kills one RPC worker mid-generation and expects a clean
+fallback/error. It is currently red: the raw llama.cpp coordinator aborts with
+`SIGABRT` and the client gets an opaque reset. See the failover section in
+`docs/PHASE2_TWO_NODE.md`.
+
 Requirements: Rust stable, Go 1.22+ (local pin 1.27.2), Python 3.10+, `jsonschema`.
 
 Run the control-plane stub:

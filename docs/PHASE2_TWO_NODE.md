@@ -72,6 +72,20 @@ It does not exercise the AGPL plugin and does not make it a requirement. Those
 are Phase 2.2–2.4 / Phase 3 concerns. No throughput claim should be inferred
 from this tiny model or loopback run.
 
+## Phase 2.2 worker failover (currently red)
+
+`make failover` runs the same two-worker split, starts a generation that
+outlives the kill, SIGKILLs one worker, and requires either a completed request
+or a clean HTTP 5xx JSON error while the coordinator stays alive.
+
+Current result: **FAIL**. The llama.cpp RPC coordinator aborts with `SIGABRT`
+(-6) when a worker dies mid-request, and the client gets an opaque
+`RemoteDisconnected` instead of an HTTP error. That is not a clean failover.
+The test is a regression gate for the required behavior; it is not part of
+`make verify`. Fixing it needs a supervisor/gateway (or Ghostlink's RPC
+supervisor) that drains/fails the in-flight request with a clear 5xx and keeps
+the service recoverable.
+
 ## Troubleshooting
 
 - `RPC handshake failed` or `version mismatch`: the coordinator and RPC server
