@@ -350,23 +350,35 @@ def main() -> int:
         else:
             log.skip("docker steps (--skip-docker)")
 
-        # 4. Kubernetes manifest validation (client dry-run) and Helm render.
+        # 4. Kubernetes manifest validation and Helm render. Prefer kubeconform,
+        # which validates against offline JSON schemas without a cluster. Fall
+        # back to kubectl only when a cluster is reachable; otherwise SKIP so a
+        # missing optional validator cannot fake a pass.
+        kubeconform = shutil.which("kubeconform")
         kubectl = shutil.which("kubectl")
-        if kubectl:
-            # Client dry-run must not require a live cluster/API server for
-            # OpenAPI validation in CI; --validate=false keeps it offline.
-            dry = log.run([kubectl, "apply", "--dry-run=client", "--validate=false", "-f", "deploy/k8s/"], cwd=REPO)
+        if kubeconform:
+            for label, path in (
+                ("deploy/k8s/", "deploy/k8s/"),
+                ("deploy/k8s/optional/", "deploy/k8s/optional/"),
+            ):
+                res = log.run([kubeconform, "-strict", "-summary", path], cwd=REPO)
+                if res.returncode != 0:
+                    log.fail(f"kubeconform strict validation failed for {label}")
+                else:
+                    log.ok(f"kubeconform strict validation accepted {label} (offline schema)")
+        elif kubectl and log.run([kubectl, "cluster-info"], cwd=REPO).returncode == 0:
+            dry = log.run([kubectl, "apply", "--dry-run=client", "-f", "deploy/k8s/"], cwd=REPO)
             if dry.returncode != 0:
                 log.fail("kubectl client dry-run failed for deploy/k8s/")
             else:
-                log.ok("kubectl apply --dry-run=client --validate=false -f deploy/k8s/ accepted all manifests")
-            optional = log.run([kubectl, "apply", "--dry-run=client", "--validate=false", "-f", "deploy/k8s/optional/"], cwd=REPO)
+                log.ok("kubectl apply --dry-run=client -f deploy/k8s/ accepted all manifests")
+            optional = log.run([kubectl, "apply", "--dry-run=client", "-f", "deploy/k8s/optional/"], cwd=REPO)
             if optional.returncode != 0:
                 log.fail("kubectl client dry-run failed for deploy/k8s/optional/")
             else:
-                log.ok("kubectl apply --dry-run=client --validate=false accepted optional gateway manifests")
+                log.ok("kubectl apply --dry-run=client accepted optional gateway manifests")
         else:
-            log.skip("kubectl not installed; K8s manifests not dry-run validated here")
+            log.skip("kubeconform not installed and no reachable kubectl cluster; K8s manifests not schema-validated here")
 
         helm = shutil.which("helm")
         if helm:
