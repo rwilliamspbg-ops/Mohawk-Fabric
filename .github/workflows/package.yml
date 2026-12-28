@@ -57,6 +57,14 @@ jobs:
       - name: Build image and smoke /health, /version, healthcheck, non-root
         run: make docker-smoke
       - name: Validate compose files
+        # The Gateway service intentionally requires keys; use CI-local
+        # placeholders for validation only (never a deployment default).
+        env:
+          GATEWAY_API_KEYS: replace-me-with-a-long-client-key-0001
+          GATEWAY_ADMIN_KEY: replace-me-with-an-admin-key-0002
+          # Validation-only placeholder for the external-workers profile; that
+          # profile is not deployed by CI.
+          LLAMA_SERVER_IMAGE: mohawk/llama-server:validation-placeholder
         run: |
           docker compose -f docker-compose.yml config -q
           docker compose -f docker-compose.yml -f docker-compose.external-workers.yml --profile external-workers config -q

@@ -353,16 +353,18 @@ def main() -> int:
         # 4. Kubernetes manifest validation (client dry-run) and Helm render.
         kubectl = shutil.which("kubectl")
         if kubectl:
-            dry = log.run([kubectl, "apply", "--dry-run=client", "-f", "deploy/k8s/"], cwd=REPO)
+            # Client dry-run must not require a live cluster/API server for
+            # OpenAPI validation in CI; --validate=false keeps it offline.
+            dry = log.run([kubectl, "apply", "--dry-run=client", "--validate=false", "-f", "deploy/k8s/"], cwd=REPO)
             if dry.returncode != 0:
                 log.fail("kubectl client dry-run failed for deploy/k8s/")
             else:
-                log.ok("kubectl apply --dry-run=client -f deploy/k8s/ accepted all manifests")
-            optional = log.run([kubectl, "apply", "--dry-run=client", "-f", "deploy/k8s/optional/"], cwd=REPO)
+                log.ok("kubectl apply --dry-run=client --validate=false -f deploy/k8s/ accepted all manifests")
+            optional = log.run([kubectl, "apply", "--dry-run=client", "--validate=false", "-f", "deploy/k8s/optional/"], cwd=REPO)
             if optional.returncode != 0:
                 log.fail("kubectl client dry-run failed for deploy/k8s/optional/")
             else:
-                log.ok("kubectl client dry-run accepted optional gateway manifests")
+                log.ok("kubectl apply --dry-run=client --validate=false accepted optional gateway manifests")
         else:
             log.skip("kubectl not installed; K8s manifests not dry-run validated here")
 
