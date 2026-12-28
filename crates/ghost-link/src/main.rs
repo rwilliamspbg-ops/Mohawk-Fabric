@@ -6378,8 +6378,11 @@ fn start_openai_api_server(port: u16, host: &str) -> Result<()> {
                     false,
                 ),
             };
-            let tokens_per_sec = (gen_latency_ms > 0.0 && tokens_out > 0)
-                .then(|| tokens_out as f32 / (gen_latency_ms / 1000.0));
+            let tokens_per_sec = if gen_latency_ms > 0.0 && tokens_out > 0 {
+                Some(tokens_out as f32 / (gen_latency_ms / 1000.0))
+            } else {
+                None
+            };
 
             {
                 let mut backend = lock_state(&state);
@@ -6759,8 +6762,11 @@ fn start_openai_api_server(port: u16, host: &str) -> Result<()> {
                     false,
                 ),
             };
-            let tokens_per_sec = (gen_latency_ms > 0.0 && tokens_out > 0)
-                .then(|| tokens_out as f32 / (gen_latency_ms / 1000.0));
+            let tokens_per_sec = if gen_latency_ms > 0.0 && tokens_out > 0 {
+                Some(tokens_out as f32 / (gen_latency_ms / 1000.0))
+            } else {
+                None
+            };
 
             {
                 let mut backend = lock_state(&state);
@@ -12373,12 +12379,10 @@ fn start_openai_api_server(port: u16, host: &str) -> Result<()> {
         let latency_ms = gen_latency_ms.unwrap_or(wall_ms);
         let tokens_out =
             gen_tokens.unwrap_or_else(|| (response_text.split_whitespace().count() as u32).max(1));
-        let tokens_per_sec = gen_tps.or_else(|| {
-            if real_inference && latency_ms > 0.0 {
-                Some(tokens_out as f32 / (latency_ms / 1000.0))
-            } else {
-                None
-            }
+        let tokens_per_sec = gen_tps.or(if real_inference && latency_ms > 0.0 {
+            Some(tokens_out as f32 / (latency_ms / 1000.0))
+        } else {
+            None
         });
 
         let (request_id, session_id, metrics_json) = {
