@@ -65,26 +65,50 @@ PASS two-node split inference
   content: Suddenled, a big, scary monster appeared in front of
 ```
 
-## What it does not prove
+## Phase 2 status
 
-This is not a LAN, GPU, latency, failover, authz, or single-node-parity test.
-It does not exercise the AGPL plugin and does not make it a requirement. Those
-are Phase 2.2–2.4 / Phase 3 concerns. No throughput claim should be inferred
-from this tiny model or loopback run.
+| Subphase | Command | Result | Scope / caveat |
+| --- | --- | --- | --- |
+| 2.1 split harness | `make two-node` | PASS | two RPC workers + coordinator; real layer/buffer evidence |
+| 2.2 failover | `make failover` | PASS default (supervisor) | in-flight 503, replacement, follow-up 200; `--mode raw` exits 1 by design (llama.cpp SIGABRT) |
+| 2.3 authz | `make authz` | PASS | missing/wrong keys 401, correct key 200; `/health` is public in this build |
+| 2.4 parity | `make parity` | PASS 3/3 | same model/content/usage split vs single-node; tiny CPU loopback |
 
-## Phase 2.2 worker failover (currently red)
+`make phase2` runs 2.2–2.4. None are part of `make verify` or CI: they need a
+llama.cpp build with RPC support and a GGUF, like the Phase 2.1 harness. The
+failover supervisor is a harness boundary, not the production control plane.
 
-`make failover` runs the same two-worker split, starts a generation that
-outlives the kill, SIGKILLs one worker, and requires either a completed request
-or a clean HTTP 5xx JSON error while the coordinator stays alive.
+## What the 2.1 harness does not prove
 
-Current result: **FAIL**. The llama.cpp RPC coordinator aborts with `SIGABRT`
-(-6) when a worker dies mid-request, and the client gets an opaque
-`RemoteDisconnected` instead of an HTTP error. That is not a clean failover.
-The test is a regression gate for the required behavior; it is not part of
-`make verify`. Fixing it needs a supervisor/gateway (or Ghostlink's RPC
-supervisor) that drains/fails the in-flight request with a clear 5xx and keeps
-the service recoverable.
+This harness itself is not a LAN, GPU, latency, failover, authz, or
+single-node-parity test. It does not exercise the AGPL plugin and does not
+make it a requirement. Phase 2.2–2.4 have their own scoped tests and docs;
+no throughput claim should be inferred from the tiny model or loopback run.
+
+## Phase 2.2 worker failover
+
+Default `make failover` runs the supervisor/gateway path: it kills one RPC
+worker mid-generation, returns a clear JSON 503 (`rpc_failover`) for the
+in-flight request, replaces the worker and coordinator, and serves a follow-up
+HTTP 200. It passes 3/3 here. `--mode raw` keeps the direct-coordinator
+scenario and exits 1 by design because llama.cpp aborts with `SIGABRT` and the
+client gets `RemoteDisconnected`; that raw failure is preserved, not hidden.
+
+The supervisor is a loopback harness boundary, not Ghostlink's production
+control plane; production still needs health checks, draining, retry/fallback
+policy, and real replacement semantics. See
+[docs/PHASE2_FAILOVER.md](PHASE2_FAILOVER.md).
+
+## Phase 2.3 authz and 2.4 parity
+
+`make authz` asserts missing/wrong API keys return 401 for
+`/v1/chat/completions` and the correct key returns 200; `/health` is public
+in this llama.cpp build and is documented as a liveness probe, not an auth
+oracle. `make parity` runs three independent trials and requires the same
+model id, exact content, and exact usage for single-node vs two-worker RPC,
+with genuine split evidence. See
+[docs/PHASE2_AUTHZ.md](PHASE2_AUTHZ.md) and
+[docs/PHASE2_PARITY.md](PHASE2_PARITY.md).
 
 ## Troubleshooting
 

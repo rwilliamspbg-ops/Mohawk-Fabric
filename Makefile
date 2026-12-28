@@ -2,7 +2,7 @@ PY ?= python3
 CARGO ?= cargo
 GO ?= go
 
-.PHONY: verify test build lint contract licenses fmt clean two-node failover
+.PHONY: verify test build lint contract licenses fmt clean two-node failover authz parity phase2
 
 verify: lint test contract licenses
 
@@ -38,3 +38,11 @@ two-node:
 
 failover:
 	$(PY) scripts/two_node_failover_test.py
+
+authz:
+	$(PY) scripts/two_node_authz_test.py
+
+parity:
+	$(PY) scripts/two_node_parity_test.py --trials 3
+
+phase2: failover authz parity

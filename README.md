@@ -43,10 +43,28 @@ GGUF.
 
 ### Phase 2.2 worker failover
 
-`make failover` kills one RPC worker mid-generation and expects a clean
-fallback/error. It is currently red: the raw llama.cpp coordinator aborts with
-`SIGABRT` and the client gets an opaque reset. See the failover section in
-`docs/PHASE2_TWO_NODE.md`.
+`make failover` runs a loopback supervisor/gateway in front of the two-worker
+split. It kills one RPC worker mid-generation, returns a clear JSON 503 for
+the in-flight request, replaces the worker/coordinator, and serves a follow-up
+HTTP 200. Default runs pass 3/3. The raw llama.cpp coordinator still aborts
+with `SIGABRT`; `--mode raw` preserves that red demonstration (exit 1 by
+design). The supervisor is a harness boundary, not the production control
+plane. See [docs/PHASE2_FAILOVER.md](docs/PHASE2_FAILOVER.md).
+
+### Phase 2.3 authz and 2.4 parity
+
+`make authz` runs the two-node API-key test: missing/wrong keys return 401,
+the correct key returns 200, and `/health` is documented as public in this
+llama.cpp build. `make parity` runs `--trials 3` and asserts that single-node
+and two-worker RPC returns the same model id, content, and usage, with real
+split evidence. Both pass locally; neither is in `make verify`/CI because they
+require an RPC-enabled llama.cpp build and a GGUF.
+
+### Phase 2 gate
+
+`make phase2` runs failover, authz, and parity (`--trials 3`). This is the
+Phase 2 gate outside `make verify`; it still requires the RPC-enabled build
+and GGUF. See `docs/PHASE2_TWO_NODE.md` for the status table and links.
 
 Requirements: Rust stable, Go 1.22+ (local pin 1.27.2), Python 3.10+, `jsonschema`.
 
