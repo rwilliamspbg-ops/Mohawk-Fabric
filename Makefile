@@ -2,7 +2,7 @@ PY ?= python3
 CARGO ?= cargo
 GO ?= go
 
-.PHONY: verify test build lint contract licenses fmt clean two-node failover authz parity phase2
+.PHONY: verify test build lint contract licenses fmt clean two-node failover authz parity phase2 fl-beta
 
 verify: lint test contract licenses
 
@@ -46,3 +46,6 @@ parity:
 	$(PY) scripts/two_node_parity_test.py --trials 3
 
 phase2: failover authz parity
+
+fl-beta:
+	$(PY) scripts/fl_beta_acceptance.py
