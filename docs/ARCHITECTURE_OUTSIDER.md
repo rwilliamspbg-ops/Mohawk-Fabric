@@ -85,8 +85,10 @@ The project uses functional gates, not marketing claims:
 
 These are functional evidence on tiny/loopback setups. They do not establish
 throughput, latency, scale, WAN behavior, or production readiness. The FL full
-real gate is documented PASS 6/6 (233 PASS lines) from prior work and was not
-rerun here; SDK live conformance is 24/24 core integration checks (mock 9/9).
+real gate is documented PASS 6/6 and was rerun on 2026-12-29 with 445 PASS
+lines (0 failed/notes/unverified) after provisioning `/tmp/flvenv312` and the
+CPU llama.cpp build; SDK live conformance is 24/24 core integration checks
+(mock 9/9).
 
 ## Trust, license, and data boundaries
 

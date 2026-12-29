@@ -65,6 +65,9 @@ PASS two-node split inference
   content: Suddenled, a big, scary monster appeared in front of
 ```
 
+Rerun 2026-12-29 on this host: `make two-node` exit 0 with the same
+`stories15M-q4_0` model and a 4/3 layer split (log `/tmp/two-node-run.log`).
+
 ## Phase 2 status
 
 | Subphase | Command | Result | Scope / caveat |

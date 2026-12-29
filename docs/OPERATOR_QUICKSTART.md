@@ -213,10 +213,14 @@ full procedure and evidence checklist are in
   print(doc.digest == adapter_digest(doc.vector))  # True
   PY
   ```
-  The full real FL Beta gate needs HF/PEFT, a Go coordinator, and llama.cpp;
-  it is not rerun by this quickstart and was not rerun by the SDK effort
-  (`/tmp/flvenv312` and llama-server binaries are absent here). Do not quote
-  the documented historical PASS as a fresh result.
+  The full real FL Beta gate was rerun on 2026-12-29 after provisioning
+  `/tmp/flvenv312` (Python 3.14, torch 2.16.0+cpu, transformers 5.27.1,
+  peft 0.22.0) and the CPU llama.cpp build (`/home/ryan/.local/llama/src/build/bin/llama-server`
+  plus `convert_lora_to_gguf.py`): PASS 6/6 scenarios, 445 PASS lines,
+  0 failed/notes/unverified (`make fl-beta-full`). It is not part of this
+  quickstart, which uses the mock/fake workers. Do not quote a stale count:
+  the current run has 445 `[PASS]` lines (fast 2D 14/14 + 2 notes plus real
+  scenarios and preflight/engine assertions).
 - **No WAN/full-model/throughput claims.** Phase 2/FL evidence is functional
   loopback/CI evidence unless a gate explicitly says otherwise.
 

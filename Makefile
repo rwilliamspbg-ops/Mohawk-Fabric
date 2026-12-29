@@ -4,7 +4,7 @@ GO ?= go
 FL_REAL_PYTHON ?= $(if $(wildcard .venv-fl/bin/python),.venv-fl/bin/python,$(if $(wildcard /tmp/flvenv312/bin/python),/tmp/flvenv312/bin/python,))
 FL_REAL_LLAMA_SRC ?= /home/ryan/.local/llama/src
 
-.PHONY: verify test build lint contract licenses fmt clean two-node failover authz parity phase2 fl-beta fl-real-env fl-beta-full helm-gateway-check
+.PHONY: verify test build lint contract licenses fmt clean two-node failover authz parity phase2 fl-beta fl-beta-real fl-real-env fl-beta-full helm-gateway-check
 
 verify: lint test contract licenses helm-gateway-check
 
@@ -59,17 +59,20 @@ fl-real-env:
 	$(PY) -m venv .venv-fl
 	.venv-fl/bin/python -m pip install -r requirements-fl.txt
 
-# Full FL Beta gate: fast orchestration harness + real HF/PEFT trainer,
-# Go coordinator, and llama.cpp engine load. External prerequisites are
-# documented in docs/PHASE3_FL_REAL_CONTRACT.md; this target is intentionally
-# outside the default verify/CI gate.
-fl-beta-full: fl-beta
+# Full FL Beta gate: the fast 2D harness (fl-beta) plus the real
+# HF/PEFT trainer, Go coordinator, and llama.cpp engine load (fl-beta-real).
+# External prerequisites are documented in docs/PHASE3_FL_REAL_CONTRACT.md;
+# this target is intentionally outside the default verify/CI gate.
+fl-beta-real:
 	@if [ -z "$(FL_REAL_PYTHON)" ]; then \
 		echo "error: no FL python found; run 'make fl-real-env' or set FL_REAL_PYTHON" >&2; \
 		exit 2; \
 	fi
 	FL_VENV="$(FL_REAL_PYTHON)" LLAMA_SRC="$(FL_REAL_LLAMA_SRC)" \
 		"$(FL_REAL_PYTHON)" scripts/fl_beta_real_acceptance.py
+
+fl-beta-full: fl-beta
+	@$(MAKE) fl-beta-real
 
 # ---------------------------------------------------------------------------
 # Agent D — security, supply chain, and hardening (append-only)

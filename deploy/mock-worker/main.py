@@ -6,6 +6,10 @@ Speaks the OpenAI HTTP API on /v1/chat/completions and /v1/models, plus
 it returns an echo of the last user message so that routing, auth, and
 plumbing can be exercised without a llama.cpp build or model weights.
 
+With stream=true it emits a slow OpenAI-compatible SSE stream so packaging
+gates can prove the Gateway relays chunks incrementally instead of buffering
+the upstream response until completion.
+
 It does NOT implement ggml-rpc (the binary protocol llama.cpp workers use
 for tensor split). Real split workers must be llama.cpp builds serving the
 contract's HTTP/OpenAI surface or the documented ggml-rpc endpoint.
@@ -24,6 +28,8 @@ from typing import Any
 
 MODEL = "mock-local"
 COUNTER = itertools.count(1)
+STREAM_CHUNKS = 6
+STREAM_DELAY = 0.3
 
 
 def _json(handler: BaseHTTPRequestHandler, status: int, payload: Any) -> None:
@@ -108,11 +114,14 @@ class Handler(BaseHTTPRequestHandler):
                 content = last
         prompt_tokens = max(1, len(content) // 4)
         completion_tokens = max(1, len(content) // 4 + 1)
+        request_id = f"mockinfer-{next(COUNTER)}"
+        if body.get("stream") is True:
+            return self._stream_sse(content, request_id)
         return _json(
             self,
             200,
             {
-                "id": f"mockinfer-{next(COUNTER)}",
+                "id": request_id,
                 "object": "chat.completion",
                 "created": int(time.time()),
                 "model": body.get("model") or MODEL,
@@ -133,27 +142,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def _chat_completions(self) -> None:
         body = self._read_json()
-        if body.get("stream") is True:
-            return _json(
-                self,
-                400,
-                {
-                    "error": {
-                        "message": "mock worker does not support stream=true; use a real llama.cpp server for streaming",
-                        "type": "invalid_request_error",
-                    }
-                },
-            )
         messages = body.get("messages")
         if not isinstance(messages, list) or not messages:
             return _json(
                 self,
                 400,
                 {
-                    "error": {
-                        "message": "messages must be a non-empty array",
-                        "type": "invalid_request_error",
-                    }
+                    "error": {"message": "messages must be a non-empty array", "type": "invalid_request_error"},
                 },
             )
         last = messages[-1]
@@ -161,6 +156,8 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(content, str):
             content = json.dumps(last, ensure_ascii=False) if not isinstance(last, str) else last
         request_id = f"mockchat-{next(COUNTER)}"
+        if body.get("stream") is True:
+            return self._stream_sse(content, request_id)
         prompt_tokens = max(1, len(content) // 4)
         completion_tokens = max(1, len(content) // 4 + 1)
         return _json(
@@ -185,6 +182,39 @@ class Handler(BaseHTTPRequestHandler):
                 },
             },
         )
+
+    def _stream_sse(self, content: str, request_id: str) -> None:
+        """Emit a slow SSE stream so incremental Gateway delivery is observable."""
+        full = f"mock-worker echo: {content}"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "keep-alive")
+        self.end_headers()
+        step = max(1, len(full) // STREAM_CHUNKS)
+        for index in range(STREAM_CHUNKS):
+            start = index * step
+            end = len(full) if index == STREAM_CHUNKS - 1 else start + step
+            if start >= end:
+                continue
+            payload = {
+                "id": request_id,
+                "object": "chat.completion.chunk",
+                "created": int(time.time()),
+                "model": MODEL,
+                "choices": [
+                    {
+                        "index": 0,
+                        "delta": {"content": full[start:end]},
+                        "finish_reason": None,
+                    }
+                ],
+            }
+            self.wfile.write(f"data: {json.dumps(payload, separators=(',', ':'))}\n\n".encode("utf-8"))
+            self.wfile.flush()
+            time.sleep(STREAM_DELAY)
+        self.wfile.write(b"data: [DONE]\n\n")
+        self.wfile.flush()
 
     def _completions(self) -> None:
         body = self._read_json()

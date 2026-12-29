@@ -75,9 +75,12 @@ Affero in 164 source/manifest/lockfile files).
   :8000 Gateway. The clean-room gate stays on the mock; the live Gateway path
   is covered separately by `make sdk-conformance-live` (24/24 core integration
   checks).
-- **Not the FL full real gate:** `/tmp/flvenv312`, llama-server binaries, and
-  HF/PEFT models were absent. The documented historical FL PASS was not rerun;
-  this clean-room does not claim a fresh FL result.
+- **Not the FL full real gate:** this clean-room stays hermetic and excludes
+  `/tmp/flvenv312`, llama-server binaries, and HF/PEFT models. The full real FL
+  Beta gate was rerun separately on 2026-12-29 after provisioning those
+  prerequisites (`make fl-beta-full`: 6/6 scenarios, 445 PASS lines, 0
+  failed/notes/unverified); this clean-room does not claim a fresh FL result
+  and does not need them.
 - **Not a product benchmark:** `make bench-smoke` is a mock loopback
   microbenchmark, not inference throughput or latency.
 

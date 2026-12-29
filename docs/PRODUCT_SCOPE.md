@@ -47,7 +47,7 @@ Excluded from v1.0:
 - Phase 2: 2-node split inference, failover, authz, single-node parity.
 - Phase 3: FL Beta acceptance; plugin optional and measured.
 - Phase 4: mTLS, focused Lean proofs, fuzzing, SBOM, signed releases.
-- Phase 5: clean-room install and v1.0.2 (Helm Gateway fix post-v1.0.2; v1.0.3 candidate pending).
+- Phase 5: clean-room install and v1.0.2 (Helm Gateway fix post-v1.0.2; v1.0.3 candidate docs updated, not released).
 
 If FL Beta does not meet its acceptance criteria by the Phase 3 gate, it stays
 research/off and v1.0 ships inference-only.

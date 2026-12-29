@@ -12,8 +12,8 @@ v1.0.3 is a candidate, not released)
 | --- | --- | --- |
 | `make verify` | **PASS (exit 0)** | lint (rustfmt/clippy `-D warnings`, go vet), Go+Rust tests, contract (6 examples / 8 artifacts), license gate |
 | Core license gate | PASS | no AGPL/Affero in source/manifests |
-| Phase 2 gates | Documented PASS; **not rerun here** | README + `docs/PHASE2_*.md`; harness needs an RPC-enabled llama.cpp build and GGUF, neither present on this host |
-| FL Beta full real gate | Documented PASS 6/6 (233 PASS lines); **not rerun here** | README; needs HF/PEFT env and llama.cpp checkout; `/tmp/flvenv312` and `~/Ghostlink/models` absent |
+| Phase 2 gates | Documented PASS; **not rerun in this integration** | README + `docs/PHASE2_*.md`; separate RPC-enabled llama.cpp/GGUF harness, not invoked here |
+| FL Beta full real gate | **RERUN PASS 6/6 (445 PASS lines, 0 failed/notes/unverified)** 2026-12-29 | `make fl-beta-full` with `/tmp/flvenv312` (Python 3.14, torch 2.16.0+cpu, transformers 5.27.1, peft 0.22.0) and `/home/ryan/.local/llama/src/build/bin/llama-server` + `convert_lora_to_gguf.py`; per-scenario summary 46/39/43/10/23/44 (205 checks); log `/tmp/fl-full-run.log` |
 | Control plane + Gateway | Implemented: :8080 production control plane + :8000 Gateway (auth/routing/audit/metrics/placement/OpenAI), federationd proxy | `control-plane/main.go`, `cmd/gateway`, `internal/gateway`, `docs/API.md`; `make verify`, `make test-gateway` |
 | Gateway real inference | PASS via bridge adapter | `make gateway-e2e-real`: real GGUF qwen2.5-coder:3b through `scripts/real_worker.py`; non-stream/SSE, worker-loss fail-closed |
 | mTLS wiring | PASS e2e | `make test-mtls-e2e`: both listeners require client certs, Gateway→CP https link, no-CA startup fails closed |
@@ -45,13 +45,17 @@ statement is superseded by the integration results below.
 | --- | --- | --- |
 | `make verify` | exit 0 | lint, Go+Rust tests, contract 6 examples/8 artifacts, license gate |
 | `make test-gateway` | exit 0 | auth, routing/OpenAI shape, deterministic placement, fail-closed no-retry, failover, streaming, validation, audit, metrics, admin key, federation/plugin, no-workers/capacity, ready |
+| `make two-node` | exit 0 | rerun 2026-12-29: `stories15M-q4_0`, RPC workers with 4/3 layer split (7 layers), content/usage present; log `/tmp/two-node-run.log` |
 | `make test-gui` | exit 0 | 10/10 checks: self-contained HTML, assets/endpoint wiring, public endpoints, auth 401/200 both headers, nodes, optional plugin, federation + FL round 2/3, 3 jobs, audit limit, unknown 404 |
 | `scripts/gateway_e2e.sh` | PASS twice | real built CP+Gateway+stub worker; auth/OpenAI/streaming/audit/metrics/federation; worker loss -> fail-closed 502/503 + Retry-After, no in-flight retry. Uses ephemeral ports; a stale clean-room control plane on :18081 caused one false 502 before the fix |
 | `make gateway-smoke` | **exit 0** | release-built CP+Gateway+stub worker: health/version, auth, node/model registration, `/v1/models`, chat completion, `/ready` |
 | `make docker-smoke` | exit 0 | Docker build/smoke: CP+Gateway+mock worker, auth 401, registration, `/ready`, `/v1/models`, chat, non-root |
 | `make sdk-conformance` | exit 0 | 9/9 checks; Python 6/6 + 8/8 + 9/9; Go 6/6 + 8/8 + 15/15; Rust 6/6 + 8/8 + 40/40; TS 6/6 + 8/8 + 26/26 |
 | `make sdk-conformance-live` | exit 0, 24/24 | 6/6 core integration checks per SDK against a real CP+Gateway+worker |
-| `make security` | exit 0 | license self-test; SBOM 3 files/1,043 components; mTLS PASS + 3 negatives; Go fuzz 204,549 execs/9 interesting; Rust harness; signing dry-run/verify |
+| `scripts/sdk_conformance_live.sh` preflight | exit 0 | refuses in-use ports, `require_alive` per process, Gateway `/version` == VERSION (mock suite stays strict 9/9) |
+| `gui/test_live_proxy.py` | **33/33** | trusted + strict live proxy matrices and fixture scenarios; documented `/api/jobs` and `/api/federation/rounds/latest` 404 fallbacks |
+| `node gui/test_client_fallback.js` | **9/9** | real `gui/js/api.js` + `gui/js/app.js` in a DOM stub against the live proxy; strict X-Admin-Key note |
+| `make security` | exit 0 | license self-test + 176-file gate (0 hits); SBOM 3 files/1,043 components; mTLS PASS + 3 negatives; Go fuzz 204,549 execs/9 interesting; Rust harness; signing dry-run/verify |
 | `make package-check` | exit 0 | current release/1.0.2 (control-plane + Gateway): checksums/layout/no weights/paths + amd64 smoke + arm64 ELF |
 | `make helm-gateway-check` | exit 0 | default 2/2 no Gateway; enabled 3/3 + Secret/Job; Gateway image/MF_SERVICE/:8000/CP URL/probes/registration |
 | Full clean-room with Gateway | **PASS 16 / 0 / 0** | rerun 2026-12-29 with 1.0.2 artifacts; `deploy/evidence/clean-room.log` |
@@ -263,10 +267,15 @@ output, sample usage snippets, open risks, cross-agent needs.
       exit 0; default 2/2 no Gateway, enabled 3/3 + Secret/Job
 - [x] v1.0.2 clean commit, package, clean-room, security, sign/verify/tag/publish
       (`release/1.0.2-signed`, manifest `dirty_tree: false`)
+- [x] Post-v1.0.2 fixes on `main` (`b2bd931`): Gateway SSE `Flush`/incremental
+      streaming regression, SDK live harness port preflight/`require_alive`/
+      version assertion, license content-aware exemption + self-test, GUI live
+      33/33 + fallback 9/9, CI Helm v3.16.3/setup-go/permissions, docs alignment
+- [x] FL Beta full real gate rerun 2026-12-29: `make fl-beta-full` 6/6, 445 PASS
+      lines, 0 failed/notes/unverified (provisioned `/tmp/flvenv312` + CPU llama.cpp)
 - [ ] v1.0.3 candidate: clean package/sign/tag/publish of `d38e21d` Helm fix
-- [ ] Phase 2 and FL Beta gates rerun or explicitly re-documented with current
-      evidence (Parent; prerequisites absent, so documented PASS is carried
-      from prior work and labeled as such)
+- [ ] Phase 2 (`make phase2`) rerun or explicitly re-documented as a separate
+      RPC/GGUF harness (not invoked in this integration)
 - [x] README/PRODUCT_SCOPE status tables reflect actual state; no marketing
       overclaims (updated this pass)
 - [x] `make verify` green; release 1.0.2 artifacts/checksums/SBOM/signature present

@@ -304,7 +304,7 @@ timeout.
 | Production WAN/full-model/remote-plugin claims | none | §0, scope |
 
 Final local verification (2026-12-29): `make verify` exit 0; `make security` exit 0
-(license self-test, 169-file gate, 3-file/1,043-component SBOM, mTLS demo PASS,
+(license self-test, 176-file gate, 3-file/1,043-component SBOM, mTLS demo PASS,
 Go fuzz 204,549 execs/9 interesting with no crash, Rust harness bounded run no
 panic, dry-run signing/verification OK). v1.0.0–v1.0.2 were signed with a
 persistent local EC P-256 key and their SBOMs attached; fresh GitHub release
