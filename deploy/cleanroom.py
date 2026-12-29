@@ -211,7 +211,7 @@ def main() -> int:
                     f"{snapshot}:/src",
                     "-w",
                     "/src",
-                    "golang:1.27-bookworm",
+                    "golang:1.27.2-bookworm",
                     "sleep",
                     "infinity",
                 ]
