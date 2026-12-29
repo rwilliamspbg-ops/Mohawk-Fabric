@@ -51,6 +51,17 @@ class GateError(RuntimeError):
     pass
 
 
+def _parse_scanner_exit_code(value: str) -> int:
+    """Accept a bare int or the workflow's 'osv_scanner_exit=N' form."""
+    text = (value or "").strip()
+    if "=" in text:
+        text = text.rsplit("=", 1)[-1]
+    try:
+        return int(text, 10)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid scanner exit code: {value!r}")
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--report", help="osv-scanner JSON report")
@@ -63,9 +74,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--ignore", help="file of advisory IDs to accept (one per line)")
     parser.add_argument(
         "--scanner-exit-code",
-        type=int,
+        type=_parse_scanner_exit_code,
         default=0,
-        help="osv-scanner's exit code (0=clean, 1=advisories, other=error)",
+        help="osv-scanner's exit code (0=clean, 1=advisories, other=error); accepts "
+        "'osv_scanner_exit=N' or a bare int",
     )
     parser.add_argument("--self-test", action="store_true", help="run gate logic tests, then exit")
     return parser.parse_args()
@@ -332,6 +344,9 @@ def self_test() -> int:
 
     rc, _, _ = run(high, "--fail-on", "critical,high", "--scanner-exit-code", "1")
     check("scanner exit 1 with a valid report is evaluated", rc == 1, rc)
+
+    rc, _, _ = run(high, "--fail-on", "critical,high", "--scanner-exit-code", "osv_scanner_exit=3")
+    check("scanner exit code accepts the workflow key=value form", rc == 2, rc)
 
     if failures:
         print(f"\nself-test: {len(failures)} check(s) failed", file=sys.stderr)
