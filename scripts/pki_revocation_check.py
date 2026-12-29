@@ -185,7 +185,12 @@ def scan_root(
     enable_flags: list[tuple[Path, str]] = []
     key_hits: list[Path] = []
 
+    self_path = Path(__file__).resolve()
     for path in files:
+        if path.resolve() == self_path:
+            # This file embeds CRL/OCSP example strings for its self-tests; scanning
+            # it would flag the examples as configuration.
+            continue
         if path.suffix.lower() in KEY_EXTENSIONS:
             key_hits.append(path)
             continue
