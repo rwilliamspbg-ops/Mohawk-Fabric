@@ -36,7 +36,7 @@ Signing certificate fingerprint: `B3:CB:33:04:B1:D5:07:B9:C7:09:52:EF:6A:C8:54:A
 | Artifact | SHA-256 | Target | Notes |
 | --- | --- | --- | --- |
 | `mohawk-control-plane_1.0.0_linux_amd64.tar.gz` | see signed `SHA256SUMS` | linux/amd64 | `bin/mohawk-control-plane`, `bin/mohawk-gateway` |
-| `mohawk-control-plane_1.0.0_linux_arm64.tar.gz` | see signed `SHA256SUMS` | linux/arm64 | cross-built, ELF-checked (not executed on amd64) |
+| `mohawk-control-plane_1.0.0_linux_arm64.tar.gz` | see signed `SHA256SUMS` | linux/arm64 | cross-built; executed under qemu-user post-release (`make test-arm64-qemu`); native hardware not run |
 | `mohawk-fabric-deployment-1.0.0.tar.gz` | see signed `SHA256SUMS` | all | K8s/Helm/compose/Dockerfile/installer/docs |
 | `SHA256SUMS` + `SHA256SUMS.sig` | — | — | `sha256sum -c SHA256SUMS`; verify with `scripts/sign_release.sh --verify-only` |
 | `manifest.json` + `manifest.json.sig` | — | — | release manifest (commit, dirty flag, artifact list) |
@@ -75,16 +75,20 @@ the bundle's `manifest.json`). Signing: `signing.crt` (public) +
   loopback or warm-build runs.
 - The GUI demo uses the deterministic mock worker; the real-inference gate uses
   a separate bridge adapter and a real GGUF model.
-- arm64 binaries are cross-built/ELF-checked but not executed (no qemu-binfmt or
-  native arm64 on the build host). A live cross-SDK run against `:8000` is not
-  automated (mock-based conformance is the CI gate). Helm renders control plane
-  + workers only; the Gateway is covered by optional plain K8s manifests with
-  placeholder keys. These are explicit post-v1.0 items, not v1.0 claims.
+- arm64 binaries are cross-built and were executed under qemu-user after the
+  release (`make test-arm64-qemu`): released CP+Gateway, `/ready` 200, full
+  chat completion with usage. Native arm64 hardware was not run. A live
+  cross-SDK run against `:8000` is not automated (mock-based conformance is
+  the CI gate). Helm renders control plane + workers only; the Gateway is
+  covered by optional plain K8s manifests with placeholder keys. These are
+  explicit post-v1.0 items, not v1.0 claims.
 
 ## Known limitations
 
-- arm64 execution, live cross-SDK conformance, Helm Gateway coverage, and deeper
-  SBOM/provenance (container/binary build provenance) are deferred/post-v1.0.
+- Live cross-SDK conformance, Helm Gateway coverage, native arm64 hardware
+  validation, and deeper SBOM/provenance (container/binary build provenance) are
+  deferred/post-v1.0. Arm64 execution itself was validated under qemu-user after
+  the release (`make test-arm64-qemu`).
 - SBOM covers workspace/manifests, not container-image or binary build provenance;
   fuzzing is bounded/deterministic. No CRL/OCSP/revocation, HSM, or production CA
   governance; the signing key is a local pinned key, not KMS/HSM/OIDC.
@@ -109,7 +113,18 @@ the bundle's `manifest.json`). Signing: `signing.crt` (public) +
 - Release engineering/packaging/signing: 2026-12-29, pinned EC P-256 key,
   fingerprint `B3:CB:33:04:...:DF:D5`, bundle `release/1.0.0-signed`, verify OK.
 - Owner sign-off: product owner (scope decision: sharded execution post-v1.0;
-  arm64/live-SDK/Helm deferrals accepted for v1.0.0).
+  live-SDK/Helm/native-arm64 deferrals accepted for v1.0.0; arm64 qemu
+  execution validated post-release).
+
+## Post-release validation (2026-12-29)
+
+`make test-arm64-qemu` (requires qemu-user-static) extracted the released
+linux/arm64 tarball and ran both arm64 binaries under qemu-aarch64 with the
+mock worker: control plane `/health` 200, Gateway `/ready` 200 (1 healthy node),
+and a full `/v1/chat/completions` returning the mock echo with usage. This
+validated the released arm64 ELFs after the tag; the artifacts themselves were
+not rebuilt. Native arm64 hardware and live cross-SDK runs remain the
+post-v1.0 items.
 
 ## Appendix — clean-room commands
 

@@ -17,9 +17,12 @@ mTLS link and fail-closed startup). The final clean commit was packaged with
 `dirty_tree: false`, signed with a pinned EC P-256 key (certificate fingerprint
 `B3:CB:33:04:B1:D5:07:B9:C7:09:52:EF:6A:C8:54:AC:AF:65:67:5A:C7:5C:A3:22:D2:3B:83:CB:90:E0:DF:D5`),
 and verified (9 artifacts, no private key); `v1.0.0` is tagged and published
-with the signed assets. Remaining: arm64 execution (deferred; no qemu/binfmt or
-native arm64 here), a live cross-SDK run against `:8000` (deferred; mock-based
-conformance is the CI gate), and toolchain/SBOM depth notes. See §4 and §6. A
+with the signed assets. Remaining: arm64 execution is closed via qemu-user
+(`make test-arm64-qemu`; both released arm64 binaries executed, `/ready` 200,
+full chat completion, validated post-tag), native arm64 hardware not run; a
+live cross-SDK run against `:8000` (deferred; mock-based
+conformance is the CI gate), Helm Gateway coverage, and
+toolchain/SBOM depth notes remain. See §4 and §6. A
 GitHub pre-release `v1.0.0-rc.1` was published 2026-12-28 with a local EC P-256
 signature and attached SBOMs.
 
@@ -103,7 +106,7 @@ a test failure.
 - [x] `make security` green (dry-run signing)
 - [x] Wire mTLS into Gateway/control plane (`control-plane/internal/tlscfg` + both mains); `make test-mtls-e2e` PASS: both listeners require client certs, the Gateway→CP https link works, and TLS-without-CA refuses to start
 - [x] Sign the final clean artifact set with a pinned key/OIDC flow; verify and publish (pinned EC P-256 key, fingerprint `B3:CB:33:04:...:DF:D5`, bundle `release/1.0.0-signed`, verify OK)
-- [ ] Arm64 execution — DEFERRED: no qemu-binfmt or native arm64 on this host; cross-built ELF is checked, not executed. Post-v1.0: run on native arm64 or qemu-user-static in CI.
+- [x] Arm64 execution via qemu-user — PASS 2026-12-29 (`make test-arm64-qemu`): released arm64 CP+Gateway run, `/ready` 200, chat completion with usage; native hardware not run. Helm Gateway coverage remains separate.
 
 ### P1 — SDKs / docs / FL polish
 
@@ -149,12 +152,16 @@ a test failure.
    carry the signed tarballs, `SHA256SUMS` + signature, manifest + signature, and
    `signing.crt`. Rotation is documented in `docs/SECURITY_ROTATION.md`; the key
    is a local pinned key, not KMS/HSM/OIDC.
-5. **DEFERRED — arm64 execution and Helm Gateway coverage.** No qemu-binfmt or
-   native arm64 exists on this host, so arm64 binaries are cross-built/ELF-checked
-   but not executed. Helm renders control plane + workers only; the Gateway is
-   covered by optional plain K8s manifests with placeholder keys, and the Gateway
-   demo uses the mock worker. Post-v1.0: run arm64 natively or under qemu-user-
-   static in CI, add the Gateway to Helm, and point the demo at a real worker.
+5. **RESOLVED (post-release) — arm64 execution via qemu-user.** `make
+   test-arm64-qemu` runs the released arm64 control plane + Gateway under
+   qemu-aarch64 with a mock worker; it PASSes (both binaries execute, `/ready`
+   200, full chat completion with usage). Validated 2026-12-29, after the
+   v1.0.0 tag; released artifacts unchanged. Native arm64 hardware is still not
+   run here.
+   **Still deferred — Helm Gateway coverage.** Helm renders control plane +
+   workers only; the Gateway is covered by optional plain K8s manifests with
+   placeholder keys, and the Gateway demo uses the mock worker. Post-v1.0: add
+   the Gateway to Helm and point the demo at a real worker.
 6. **GUI endpoint gaps (non-blocking for delivery).** The dashboard is delivered
    and passes 10/10 against the mock and a live Gateway proxy, but it falls back
    to `/api/audit` when `/api/jobs` is absent and shows a no-round message when
@@ -247,11 +254,9 @@ and exits non-zero on hard failures. SKIPs are reported, not passed.
 ## 6. Go / no-go recommendation
 
 **v1.0.0 can be tagged after the final clean-tag signing/publishing, with two
-explicit deferrals (arm64 execution, live cross-SDK run) and the
+explicit deferrals (live cross-SDK run, Helm Gateway coverage) and the
 sharded-planning-only scope decision.** Real inference and mTLS are green; the
-remaining release blocker is signing/publishing a clean commit. If the owner does
-not accept the deferrals, keep the repo as a **v1.0 candidate** and gate the tag
-on arm64 execution and the live cross-SDK run.
+remaining release blocker is signing/publishing a clean commit. If the owner does not accept the deferrals, keep the repo as a **v1.0 candidate** and gate the tag on the live cross-SDK run (and Helm Gateway coverage if that scope is retained).
 
 Release mechanics, assuming the deferrals are accepted:
 
@@ -261,5 +266,4 @@ Release mechanics, assuming the deferrals are accepted:
    flow, verify, and record the key/signature ID.
 4. Tag `v1.0.0`, attach signed artifacts/SBOM/checksums, update README/phase
    tables, and publish this report as the release record.
-5. Post-v1.0 (tracked, not tag blockers if deferred): arm64 native/qemu execution,
-   live cross-SDK runs against `:8000`, Helm Gateway coverage, toolchain pin/SBOM depth.
+5. Post-v1.0 (tracked, not tag blockers if deferred): live cross-SDK runs against `:8000`, Helm Gateway coverage, native arm64 hardware validation, and toolchain pin/SBOM depth.

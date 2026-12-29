@@ -204,6 +204,12 @@ gui-dev:
 test-gui:
 	@$(PY) gui/smoke_test.py
 
+# Execute the released linux/arm64 control plane + Gateway under qemu-user.
+# Requires qemu-user-static (or set QEMU_AARCH64=/path/to/qemu-aarch64-static).
+# The arm64 binaries are static Go binaries; the mock worker is native amd64.
+test-arm64-qemu:
+	@bash scripts/test_arm64_qemu.sh
+
 # --- Agent C: Gateway packaging smoke ---------------------------------------
 # Build both binaries (control plane + Gateway) and run the full path with the
 # mock worker: health/version, auth, registration, /v1/models, chat completion.
