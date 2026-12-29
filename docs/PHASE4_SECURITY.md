@@ -7,6 +7,12 @@ check script version fix ship in v1.0.3 (released from `6f42241`, docs-only on
 and acceptance record for mTLS hooks, SBOM, signed-release dry-run, fuzzing,
 the AGPL/copyleft gate, and rotation docs.
 
+Hardening wave status (2026-12-29, Agent-Security): the five Phase 4 CI
+candidates in §8/§9 are implemented in `.github/workflows/security-hardening.yml`
+with `scripts/` checks, and the local evidence is recorded in §8.1. What is run
+is separated from what remains blocked/not implemented; no production CA/HSM,
+live revocation, full-model FL, or native arm64 claim is made.
+
 ## 0. Scope and non-claims
 
 - Core remains Apache-2.0. The optional plugin (`mohawk-fabric-afxd`) remains
@@ -33,6 +39,12 @@ the AGPL/copyleft gate, and rotation docs.
 | Signing/verification | `scripts/sign_release.sh` (`--dry-run` default, `--publish`, `--verify-only`, `--key`) | `sign-release` (dry-run by default) | `sign-release` |
 | License gate (manifests/lockfiles) | `scripts/check_core_licenses.py` (`--self-test`) | `license-self-test` (via `security`) | `license-gate` |
 | CI security jobs | `.github/workflows/security.yml` | — | all |
+| Secret scanning/history | `scripts/secret_scan.py`, `scripts/secret_scan_allowlist.json` (gitleaks 8.30.1, pinned) | — | `secret-scan` |
+| Certificate expiry | `scripts/cert_expiry_check.py`, `scripts/pki_common.py` | — | `cert-expiry` |
+| CRL/OCSP/internal-CA config checks | `scripts/pki_revocation_check.py` | — | `pki-revocation` |
+| Dependency vulnerability gate | `scripts/osv_gate.py` (+ osv-scanner 2.8.1, pinned) | — | `deps-scan` |
+| Longer bounded fuzz campaign | `fuzz-long` job (existing fuzz harness/Makefile targets with larger bounds) | — | `fuzz-long` |
+| Hardening workflow | `.github/workflows/security-hardening.yml` | — | all |
 | Rotation/runbook | `docs/SECURITY_ROTATION.md` | — | — |
 | This document | `docs/PHASE4_SECURITY.md` | — | — |
 
@@ -195,6 +207,29 @@ A's integration and are not claimed as wired in this phase.
 - Note: the Rust graph includes locked dev/target dependencies (519 components);
   that is intentional for a complete locked inventory and is documented so the
   count is not mistaken for runtime-only dependencies.
+- Built-binary and image provenance (added in the v1.0.4 cleanup wave):
+  - `python3 scripts/sbom.py binary --out build/sbom/binary.cdx.json --version "$(cat VERSION)"`
+    builds the control-plane root and `./cmd/gateway` with `-trimpath` and records
+    SHA-256/SHA-512, embedded Go version, build flags, and VCS revision/modified.
+    Defaults: `mohawk-control-plane:.`, `mohawk-gateway:./cmd/gateway`;
+    `--binary NAME:PACKAGE` overrides (repeatable).
+  - `python3 scripts/sbom.py image --image mohawk-fabric-control-plane:$(cat VERSION)
+    --out build/sbom/image.cdx.json --version "$(cat VERSION)"` scans a local image
+    with pinned syft 1.19.0 (sha256-verified; linux/amd64 auto-install) and adds the
+    image identity (`pkg:oci/...`, `mohawk:imageRef`/`mohawk:imageDigest`) plus
+    SHA-256/512 for the two in-image binaries. If syft cannot reach the Docker
+    daemon it falls back to `docker save` + a `docker-archive:` scan. The image must
+    exist locally (`make docker-build VERSION=$(cat VERSION)`).
+  - Coverage delta: the SBOMs were dependency inventories only (3 files /
+    1,043 components); `binary.cdx.json` (root + 2 binaries) and `image.cdx.json`
+    (syft packages/binaries + image identity; 116 components in the 2026-12-29
+    run) add artifact digests. `make sbom-check` validates all five files
+    (1,162 components in this tree).
+  - These remain inventories, not vulnerability scans; grype stays
+    Agent-Security's dependency-scan job and is not invoked here.
+- SBOMs are inventory, not vulnerability guarantees. Pair with the dependency
+  scanning owned by Agent-Security (grype); the current gate ensures the
+  inventory exists and validates.
 
 ## 4. Signed release path (dry-run/ephemeral and persistent)
 
@@ -265,7 +300,13 @@ A's integration and are not claimed as wired in this phase.
   prove exhaustive coverage.
 
 `make fuzz` runs both bounded jobs. CI runs them separately with a 15-minute job
-timeout.
+timeout. The hardening workflow adds a longer bounded campaign (`fuzz-long`):
+Go `-fuzztime=10m -timeout=15m` on `FuzzBridgeContractParse` and
+`RUST_FUZZ_INPUTS=2000` (9 seeds => 18,000 inputs, `--max-frame 264`) via the
+existing `make fuzz-go` / `make fuzz-rust` targets. Local evidence: a 120s Go
+run passed with 3,478,054 execs and 38 new interesting units; a 200-input Rust
+run passed with 1,800 inputs. These remain bounded, deterministic Go/Rust runs;
+the Rust harness is not libFuzzer/cargo-fuzz coverage guidance (§8 item 4).
 
 ## 6. AGPL/copyleft gate and CI
 
@@ -320,21 +361,61 @@ SBOMs both exit 1; `security.yml` parses with jobs `license-gate`, `sbom`,
 
 ## 8. Open risks and limitations
 
+Status (2026-12-29, hardening wave): items 1-7 remain open risks/limits as
+written. The five CI hardening candidates are implemented and gated
+(§8.1); CI does not close the production PKI/HSM, live-revocation, or
+coverage-guidance gaps below. No production WAN, full-model FL, remote-plugin,
+KMS/HSM, or native arm64 claim is made by this wave.
+
 1. mTLS is wired and e2e-tested; the remaining PKI risk is production CA/HSM
-   governance and revocation, not call-site wiring (see §7).
+   governance and revocation, not call-site wiring (see §7). CI now checks the
+   configuration/CI surface (CRL/OCSP references, key material, CRL freshness)
+   but still has no revocation service or HSM (§8.1c).
 2. No CRL/OCSP/revocation or HSM in the lab PKI; production needs an internal
-   CA/HSM and revocation/expiry monitoring.
+   CA/HSM and revocation/expiry monitoring. CI checks that any referenced CRL
+   is real/current and that configs do not claim checking without material;
+   the lab still has no revocation list, so removal-from-trust is the control.
 3. Cosign local-PEM flow is unavailable in the installed cosign builds; use
    OIDC/KMS/signing-config or the openssl script. This is a tool limitation.
 4. Fuzzing is bounded and deterministic, not exhaustive; no libFuzzer/cargo-fuzz
-   coverage guidance. Go fuzz ran a short bounded window; longer runs/corpus
-   growth are advisable before release.
-5. SBOM is an inventory; it does not scan for vulnerabilities. The Rust graph
-   includes dev/target dependencies.
+   coverage guidance. A longer bounded campaign now runs in CI (Go 10m,
+   Rust 2000 inputs/seed; §8.1d) and locally passed (120s Go: 3.48M execs,
+   38 new interesting; 200-input Rust: 1,800 inputs). Corpus persistence/growth
+   and coverage guidance remain advisable; the Rust harness is still a
+   replay/mutation harness, not cargo-fuzz.
+5. SBOM is an inventory; it does not scan for vulnerabilities. Dependency
+   vulnerability scanning is now a separate gated job (§8.1e, osv-scanner with
+   a CRITICAL/HIGH gate), but it is not a substitute for the SBOM inventory,
+   and the Rust graph still includes dev/target dependencies.
 6. No production WAN/full-model/remote-plugin claims; remote plugin remains
    post-v1.0/mTLS-only.
 7. Agent C artifact names/paths and Agent A auth header/port assumptions must be
    confirmed before a real release bundle is signed.
+
+### 8.1 Phase 4 hardening implemented in CI (2026-12-29, Agent-Security)
+
+Implemented in a new workflow, `.github/workflows/security-hardening.yml`
+(jobs `secret-scan`, `cert-expiry`, `pki-revocation`, `fuzz-long`, `deps-scan`;
+read-only `contents: permission`, pinned tools verified against publisher
+checksums, no secrets required, redacted SARIF artifacts). Scripts live in
+`scripts/`; no existing workflow, Makefile target, or product path was modified.
+`actionlint` passes on the workflow (v1.7.12, exit 0); all scripts pass
+`py_compile` and their own self-tests locally.
+
+| Item | Implementation | Gate / threshold | Local evidence (2026-12-29) | Limits / not claimed |
+| --- | --- | --- | --- | --- |
+| (a) Secret scanning/history | `scripts/secret_scan.py` + `scripts/secret_scan_allowlist.json`; gitleaks 8.30.1 installed in CI with publisher checksum verification; history pass (`--log-opts=--all`) + working-tree pass (`--no-git`), deduped by (rule, file, sha256(match)); redacted SARIF artifact | Any unallowlisted finding or stale allowlist entry exits 1; tool/usage error exits 2 (fail closed). Allowlist is content-addressed, not line-based | Self-test PASS (logic: allow, block, changed-bytes blocked, orphan entry stale; real tree 8 allowlisted / 0 leaks / 0 stale, exit 0). Real tree scan exit 0, SARIF 8 notes / 0 errors, no match text. Negative test: synthetic `ghp_` token in a temp repo exits 1 with value redacted and no secret in SARIF/log | gitleaks rule coverage, not a guarantee; GitHub push protection / secret-scanning API not enabled; allowlist entries are non-secret placeholders/known false positives and must be pruned when fixtures change. Nine current entries are documented in the allowlist with reasons |
+| (b) Expiry monitoring | `scripts/cert_expiry_check.py` + `scripts/pki_common.py`; job generates a fresh lab PKI (`gen_certs.sh --days 90 --ca-days 3650`) and gates it at a 30-day threshold, then runs the self-test and `gen_certs.sh --check` | Expired or <30 days remaining, or chain verification failure, exits 1; unreadable/non-cert path exits 2 | Self-test PASS: 90d leaf passes, 1d leaf fails, backdated 2020 leaf fails, mixed set names offenders, non-cert file exits 2, wrong-CA chain exits 1, JSON summary correct. Real PKI: 4 certs (3x 90d leaves + 3650d CA) all OK/chains OK, exit 0; a `--days 1` PKI exits 1 | Lab/CI certificates only. No production store, ACME/renewal automation, or external expiry alerting; production CA/HSM governance remains open |
+| (c) CRL/OCSP/internal-CA config checks | `scripts/pki_revocation_check.py` + self-test. Checks committed private keys/key material; CRL references (explicit `crl_file/path/location` or `*.crl`) must exist, parse, match the scan-root CA issuer, have `nextUpdate` in the future and `lastUpdate` within 30d; `http://` OCSP fails, `https://` is informational (external, not validated); enable flags without material fail; CRL from a different CA fails | Any failure exits 1; no CRL/OCSP configured is an explicit PASS with the documented lab-PKI/removal-from-trust statement | Self-test PASS 13/13 (clean, valid CRL, missing CRL, stale CRL, invalid CRL, http OCSP, https OCSP, enable-flag-without-material, committed key, wrong-CA CRL, CLI exit 0/1, plus the negative controls). Repo scan: PASS, "no CRL/OCSP/revocation configuration found" (lab PKI has no revocation service) | Configuration/CI checks only. No live OCSP/CRL fetching, CDP crawling, HSM, or production CA; lab PKI has no revocation service (removal-from-trust + reissue, SECURITY_ROTATION §4/§7). CRL issuer comparison is by DN (a CRL carries no CA cert) |
+| (d) Longer fuzz campaign | `fuzz-long` job: `make fuzz-go FUZZ_TIME=10m FUZZ_TIMEOUT=15m` (target `FuzzBridgeContractParse`) and `make fuzz-rust RUST_FUZZ_INPUTS=2000` (9 seeds, `--max-frame 264`), job timeout 30m | Go bounded by `-fuzztime`/`-timeout`; Rust bounded by 2000 inputs/seed and the harness's 264-byte frame cap; job timeout 30m | Local: `make fuzz-go FUZZ_TIME=120s` PASS (3,478,054 execs, 38 new interesting, 2m1s); `make fuzz-rust RUST_FUZZ_INPUTS=200` PASS (1,800 inputs, 0 panics); the exact job bound `RUST_FUZZ_INPUTS=2000` PASS (18,000 inputs, 0 panics, max-frame 264); 30s Go run PASS (107,658 execs) | The Go target is coverage-guided but still bounded; the Rust harness is deterministic replay/mutation, not libFuzzer/cargo-fuzz, with no corpus persistence/growth and no coverage guidance. Exhaustive/coverage-guided fuzzing remains open (item 4) |
+| (e) Dependency vulnerability scanning | `deps-scan` job installs osv-scanner 2.8.1 (publisher checksum verified), scans all lockfiles (root and `fuzz/rust-harness` Cargo.lock, Go modules, TS manifests), writes JSON, then `scripts/osv_gate.py` gates on CRITICAL/HIGH and writes SARIF; `--ignore` file for accepted IDs | Default `--fail-on critical,high`; UNKNOWN (no advisory severity) is reported but non-blocking; scanner exit outside 0/1, missing/malformed report, or missing ignore file exits 2 (fail closed) | Self-test PASS 12/12 (HIGH blocks, LOW/UNKNOWN do not, widening threshold blocks UNKNOWN, ignore works, missing ignore/malformed report/scanner exit 3 fail closed). Real scan: 3 findings, all RUSTSEC "unmaintained" UNKNOWN (chrono 0.4.46; gcc 0.3.55 in root and fuzz lockfiles) -> 0 gating, exit 0, SARIF 3 warnings | OSV data is point-in-time; no call-graph/reachability analysis (`--call-analysis` not enabled), no container/image scanning, no license scanning (separate SBOM/license gate), and no npm audit (no committed TS lockfile). Unmaintained crates are reviewed, not silently ignored |
+
+Not implemented by this wave (deliberately, no scope expansion): live CRL/OCSP
+fetching or a revocation service; production CA/HSM and key custody; automated
+issuance/renewal; coverage-guided Rust fuzzing with corpus growth; Code
+Scanning upload (SARIF is a workflow artifact because GitHub Code Scanning
+requires GHAS/org setup); container/image and license scans; native arm64
+CI execution.
 
 ## 9. Cross-agent interfaces and next steps
 
@@ -351,6 +432,11 @@ SBOMs both exit 1; `security.yml` parses with jobs `license-gate`, `sbom`,
   before tagging a release (v1.0.3, the post-v1.0.2 Helm fix release from `6f42241`,
   or any later release).
 
-Next Phase 4 hardening candidates: CI secret scanning/history checks, expiry
-monitoring alerts, CRL/OCSP or internal CA integration, longer fuzz campaigns,
-and optional dependency vulnerability scanning once the inventory is stable.
+Phase 4 hardening candidates status (2026-12-29): CI secret scanning/history
+checks, expiry monitoring, CRL/OCSP/internal-CA configuration checks, longer
+fuzz campaigns, and dependency vulnerability scanning are implemented in
+`.github/workflows/security-hardening.yml` + `scripts/` and evidenced in §8.1.
+Remaining (still open, and not closed by CI): production CA/HSM governance and
+live revocation/issuance, coverage-guided fuzzing/corpus growth, Code Scanning
+upload, container/image and license scans, and any production WAN/full-model/
+remote-plugin claim (explicitly out of scope).

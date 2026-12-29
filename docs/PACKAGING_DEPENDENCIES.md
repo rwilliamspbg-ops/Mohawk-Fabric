@@ -213,12 +213,74 @@ and is included in the deployment bundle.
 * Mohawk Fabric core: Apache-2.0. AF_XDP plugin: AGPL-3.0, separate,
   optional, never bundled or installed by these commands.
 * SBOM/signing are Agent D's deliverables; this document covers runtime
-  dependencies only. C's artifact manifest covers Mohawk Fabric build inputs
-  and digests, not third-party model/worker licenses.
+  dependencies only (build SBOM/binary/image provenance is in §8). C's artifact
+  manifest covers Mohawk Fabric build inputs and digests, not third-party
+  model/worker licenses.
 
 ---
 
-## 8. Troubleshooting
+## 8. Toolchain pin and SBOM/binary/image provenance
+
+### Toolchain
+
+- The control-plane module requires Go 1.27.2 (`go 1.27.2` in
+  `control-plane/go.mod`). CI pins the exact patch in `.github/workflows/ci.yml`
+  and `.github/workflows/package.yml` (`actions/setup-go@v5`,
+  `go-version: "1.27.2"`), and `.tool-versions` records `golang 1.27.2` for
+  asdf/mise users.
+- A host with older Go (e.g. 1.26.8) still builds via `GOTOOLCHAIN=auto` (the
+  default), which downloads and uses the toolchain required by `go.mod`.
+  Verified 2026-12-29: `cd control-plane && go build ./...` exits 0 and the
+  built binary reports `go1.27.2` in `go version -m`. Do not lower the `go`
+  directive to match an older host; pin/toolchain-download instead.
+- Local verification: `make verify` runs `go vet`/`go test ./...`,
+  `cargo fmt`/`clippy`/`test`, the contract validator, the license gate, and
+  the Helm Gateway check (exit 0 on the 1.27.2 toolchain).
+
+### SBOM coverage and commands
+
+- Dependency inventory (existing, `make sbom` / `make sbom-check`,
+  `scripts/sbom.py all`): Go module graph from `go version -m` and Rust crates
+  from `cargo metadata --locked` (Cargo.lock fallback), CycloneDX 1.6.
+- Built-binary provenance (`scripts/sbom.py binary`):
+  `python3 scripts/sbom.py binary --out build/sbom/binary.cdx.json --version "$(cat VERSION)"`
+  builds the `control-plane` root (`mohawk-control-plane`) and `./cmd/gateway`
+  (`mohawk-gateway`) with `-trimpath`, and records SHA-256/SHA-512, embedded Go
+  version, build flags, and VCS revision/modified (`go version -m`).
+  Override with `--binary NAME:PACKAGE` (repeatable); defaults are the two
+  binaries above. Component version is the `--version` passed (release version);
+  local `go build` uses in-tree version constants (1.0.2/1.0.0) while
+  Docker/packaging stamp `VERSION` (1.0.3), so use the image SBOM for shipped
+  binaries.
+- Image SBOM (`scripts/sbom.py image`):
+  `python3 scripts/sbom.py image --image mohawk-fabric-control-plane:$(cat VERSION) --out build/sbom/image.cdx.json --version "$(cat VERSION)"`
+  runs pinned syft 1.19.0 (linux/amd64 binary sha256
+  8a7afb8d83accb7c07fe80e3b716ed12e820be0aaf7fbc8f21dd3e61683ab5db, tarball
+  sha256 1dec148ea36aef68a866e35528974b5dbc106ba0b545f1a262ad977d48294637;
+  auto-installed to `build/tools/` when not on PATH) and adds an image component
+  (`pkg:oci/...`, `mohawk:imageRef`/`mohawk:imageDigest`) plus SHA-256/512 for
+  the two in-image binaries. If syft cannot reach the Docker daemon (rootless or
+  remote), it falls back to `docker save` + a `docker-archive:` scan. Requires
+  the image locally (`make docker-build VERSION=$(cat VERSION)`).
+- Coverage delta: before this change the SBOMs were dependency inventory only
+  (3 files / 1,043 components in the rc.1 build). `build/sbom/` can now hold
+  five files: the two dependency inventories, the merged core SBOM,
+  `binary.cdx.json` (root + 2 binaries), and `image.cdx.json` (syft packages
+  and binaries + image identity). `make sbom-check` /
+  `scripts/sbom.py check --dir build/sbom` validates every `*.cdx.json`
+  (CycloneDX 1.6 structure, unique refs, purl schemes, required prefixes, image
+  digest property); the generate commands validate before exiting 0.
+- SBOMs are inventories, not vulnerability guarantees. The dependency
+  vulnerability scan remains Agent-Security's grype job; this wave adds no grype
+  or scan step and does not merge the AGPL plugin into a core SBOM.
+- Image builds use floating `golang:1.27-bookworm` (1.27.5 when the v1.0.3 image
+  was built) while CI pins 1.27.2, so in-image binary hashes differ from
+  CI-built 1.27.2 binaries; pinning the Dockerfile base image (outside this
+  wave's file scope) is needed for byte-level parity.
+
+---
+
+## 9. Troubleshooting
 
 | Symptom | Likely cause / fix |
 | --- | --- |
@@ -232,7 +294,7 @@ and is included in the deployment bundle.
 
 ---
 
-## 9. What this document does not claim
+## 10. What this document does not claim
 
 * It does not claim the core implements ggml-rpc, tensor split, or routing.
 * It does not provide model weights, download automation for specific models,

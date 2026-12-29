@@ -56,6 +56,15 @@ placement-plan validation.
   operator's responsibility (the Gateway does not rotate it).
 - **Metrics.** Prometheus text: HTTP requests/status/route/duration, inference
   attempts by worker/outcome, placement plan results, upstream errors.
+- **Job history.** `GET /api/jobs` is audit-derived, completed-only, newest
+  first (`limit` default 50 / cap 1000); requests that never reached a worker
+  and non-chat entries are excluded; an empty ring is `200 {"jobs":[],"count":0}`.
+  It follows `/api/audit` authz (API key + `X-Admin-Key` when set).
+- **Round detail.** `GET /api/federation/rounds/latest` proxies the
+  coordinator/control-plane status and passes through a round only when the
+  coordinator provides one. v1.0 `federationd` exposes no round listing, so the
+  defined answer is `200` with `"round": null` and a `reason` — never a
+  fabricated round; an unreachable coordinator is `503 federation_unavailable`.
 
 ### Request lifecycle
 
@@ -134,7 +143,9 @@ placement-plan validation.
   deterministic placement (replicas and capacity filtering), fail-closed 503
   with no in-flight retry (worker hit count stays 1), failover to a healthy
   replica for a new request, streaming `[DONE]`, audit append-only/redaction,
-  metrics, admin key, federation/plugin status, no-workers/capacity, `/ready`.
+  metrics, admin key, federation/plugin status, no-workers/capacity, `/ready`,
+  `/api/jobs` audit derivation/empty/limit/admin gating, and
+  `/api/federation/rounds/latest` round passthrough/defined no-round/503.
 - `go test ./...` in `control-plane` — includes the new control plane tests
   (manifest validation/duplicates/health toggles, placement parity with the Rust
   error strings, deterministic plan IDs, federation proxy/down behavior,
@@ -169,9 +180,10 @@ control-plane/cmd/federationd/main.go           FL coordinator (pre-existing, in
 
 ## 7. Reversibility
 
-All changes are additive/phase-aligned: new files and endpoints, no changes to
-the bridge schema/manifests, FL acceptance scripts, plugin code, README,
-packaging, GUI, or security files. The Gateway is opt-in (separate binary and
-port); the control plane keeps the existing `:8080` process and endpoint
-contract. Reverting removes the new files/targets without touching the FL
-pipeline.
+All changes are additive/phase-aligned: new files and endpoints (the Gateway's
+`/api/jobs` and `/api/federation/rounds/latest`), no changes to the bridge
+schema/manifests, FL acceptance scripts, plugin code, control-plane behavior,
+packaging, or security files. The GUI client/tests/README were updated to use
+the new routes, and docs/API.md documents them; the control plane itself keeps
+the existing `:8080` process and endpoint contract. Reverting removes the new
+Gateway routes/tests without touching the FL pipeline.

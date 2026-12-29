@@ -180,8 +180,24 @@ and per-artifact digests. It fails on tampering or a missing/renamed file.
   material. Temporary signing directories are removed on exit unless `--keep`
   is explicitly used (which prints a warning to delete them securely).
 - Do not commit keys, certificates with private keys, or release bundles. The
-  license gate scans source/manifests/lockfiles; add secret scanning/prek
-  hooks as a follow-up if the repo does not already have them.
+  license gate scans source/manifests/lockfiles, and CI secret scanning
+  (`.github/workflows/security-hardening.yml`, job `secret-scan`) runs gitleaks
+  over the full history and the working tree with a content-pinned allowlist for
+  non-secret fixtures; SARIF is redacted. Add a local pre-commit hook (gitleaks
+  or `scripts/secret_scan.py`) if you want pre-push coverage; CI remains the
+  gate.
+- Dependency vulnerabilities: CI job `deps-scan` runs osv-scanner over all
+  lockfiles and blocks on CRITICAL/HIGH (`scripts/osv_gate.py`), with SARIF
+  output and fail-closed behavior on scanner errors. UNKNOWN/unmaintained
+  advisories are reported, not silently ignored.
+- Certificate expiry: CI job `cert-expiry` generates a lab PKI and gates leaf
+  expiry at 30 days, with a self-test proving expired/expiring/wrong-CA cases
+  fail. Rotation itself remains the manual/ops procedure in §3/§4.
+- Revocation configuration: CI job `pki-revocation` checks that CRL references
+  resolve to valid, current CRLs from the scan-root CA, that `http://` OCSP is
+  rejected, and that enabling revocation checking without material fails. The
+  lab PKI still has no revocation service; removal-from-trust remains the lab
+  control (§4/§7).
 - Rotate any key that appeared in a log, error message, test fixture, CI
   artifact, or historical commit. If it was in history, treat it as exposed:
   replace it, rewrite/reachability-review history with Parent approval, and
@@ -224,15 +240,52 @@ make mtls-demo                # standalone handshake demo
 openssl x509 -in security/certs/gateway.crt -noout -dates -fingerprint -sha256
 ```
 
-Records should include: date/time, asset, old/new fingerprint, validity window,
-overlap/grace window, approver, deployment/verification evidence, rollback
-plan, and removal date for old material. Review this runbook at least quarterly,
-before each release, and after any key incident or trust-boundary change.
+Phase 4 hardening (implemented 2026-12-29; workflow
+`.github/workflows/security-hardening.yml`, jobs `secret-scan`,
+`cert-expiry`, `pki-revocation`, `fuzz-long`, `deps-scan`): run the equivalent
+local commands before rotation/after an incident and keep the job results with
+the rotation record:
+
+```bash
+# Self-tests prove the gates fail closed (no tool/network needed beyond openssl).
+python3 scripts/secret_scan.py --self-test
+python3 scripts/cert_expiry_check.py --self-test
+python3 scripts/pki_revocation_check.py --self-test
+python3 scripts/osv_gate.py --self-test
+
+# Expiry gate on a fresh lab PKI (90d leaves / 3650d CA, 30-day threshold).
+bash scripts/gen_certs.sh --out build/security/certs --days 90 --ca-days 3650
+python3 scripts/cert_expiry_check.py --paths build/security/certs --threshold-days 30
+
+# CRL/OCSP/internal-CA configuration checks (lab PKI: no revocation service).
+python3 scripts/pki_revocation_check.py --root .
+
+# Longer bounded fuzz campaign (existing harness; still bounded, not exhaustive).
+make fuzz-go FUZZ_TIME=10m FUZZ_TIMEOUT=90s
+make fuzz-rust RUST_FUZZ_INPUTS=2000
+
+# Optional workflow lint: actionlint .github/workflows/security-hardening.yml
+```
+
+CI additionally uploads redacted SARIF (secret scan, dependency scan) and the
+expiry JSON summary as artifacts. Records should include: date/time, asset,
+old/new fingerprint, validity window, overlap/grace window, approver,
+deployment/verification evidence, rollback plan, removal date for old material,
+and which hardening job/scan produced the evidence (job name, tool version,
+threshold, self-test result). Review this runbook at least quarterly, before
+each release, and after any key incident or trust-boundary change.
 
 ## 9. Limitations and non-claims
 
 - This is a lab/ops PKI and a signing rehearsal path. It is not a production
   PKI/HSM, and it does not provide CRL/OCSP/revocation lists automatically.
+- The CI hardening workflow's CRL/OCSP checks are configuration/CI checks only:
+  no live revocation service, CRL/OCSP fetching, HSM, or production CA. Expiry
+  checks cover lab/CI certificates, not a production inventory or external
+  alerting. The longer fuzz campaign remains bounded (Go `-fuzztime`, fixed Rust
+  input count); the Rust harness is not coverage-guided and has no corpus growth.
+  Dependency scanning is point-in-time OSV with a CRITICAL/HIGH gate, not
+  reachability, container, or license analysis.
 - No production WAN, full-model FL, remote-plugin, or throughput/latency claims
   are made. Remote plugin remains post-v1.0 and mTLS-only.
 - The bundled script uses openssl for offline signing. Cosign is supported in

@@ -4,12 +4,17 @@
 Builds the real control plane, Gateway and federationd, starts the mock worker,
 registers a node/model, and serves the static dashboard through
 gui/mock_server.py --upstream <gateway> (the documented "static UI + proxy"
-mode). Then asserts the live HTTP matrix, including the two known Gateway gaps:
+mode). Then asserts the live HTTP matrix:
 
-  GET /api/jobs                      -> 404 not_found (route absent)
-  GET /api/federation/rounds/latest  -> 404 not_found (route absent)
+  GET /api/jobs                      -> 200 audit-derived completed jobs
+                                       (source=audit, completed_only, real
+                                       request_ids cross-checked against /api/audit)
+  GET /api/federation/rounds/latest  -> 200 enabled/available with either the
+                                       coordinator's round or an explicit
+                                       "round": null + reason (v1.0
+                                       federationd exposes no round listing)
   GET /api/federation/status         -> 200 enabled/available with NO round
-                                       (so the GUI's round fallback is exercised)
+                                       in the status envelope
 
 Runs in two security modes:
   trusted (no GATEWAY_ADMIN_KEY): /api/nodes and /api/audit accept the API key
@@ -17,8 +22,9 @@ Runs in two security modes:
        the GUI's jobs/audit panel must show the documented X-Admin-Key 401 note
 
 Finally runs gui/test_client_fallback.js against the live proxy, which executes
-the real gui/js/api.js + gui/js/app.js in a DOM stub and asserts the fallbacks
-render (or show the strict-mode note) instead of fabricating job/round data.
+the real gui/js/api.js + gui/js/app.js in a DOM stub and asserts the jobs route
+(200 rows, or the 401 strict-mode note) and the FL round (or the defined
+no-round state) render instead of fabricating job/round data.
 
 Exit 0 only if every assertion passes. No model weights, no real inference: the
 worker is the deterministic mock stub. This is a live-proxy check, not a
@@ -257,17 +263,48 @@ def run_matrix(chk: Checker, gui_base: str, gateway_base: str, api_key: str,
                   and [n.get("node_id") for n in bearer.get("nodes", [])]
                   == [n.get("node_id") for n in nodes.get("nodes", [])], "")
 
-    status, jobs = get("/api/jobs", key_headers)
-    chk.check("GAP: GET /api/jobs is 404 not_found (no Gateway route)",
-              status == 404 and isinstance(jobs, dict)
-              and jobs.get("error", {}).get("code") == "not_found",
+    # /api/jobs is operator data: in strict mode the API key alone gets 401, so
+    # shape-check it with the admin key there (and assert the 401 below).
+    jobs_headers = admin_headers if strict else key_headers
+    status, jobs = get("/api/jobs", jobs_headers)
+    chk.check("GET /api/jobs 200 with a jobs array (route implemented, no 404)",
+              status == 200 and isinstance(jobs, dict) and isinstance(jobs.get("jobs"), list),
               f"{status} {json.dumps(jobs)[:200]}")
+    chk.check("/api/jobs source=audit completed_only (no job queue claimed)",
+              isinstance(jobs, dict) and jobs.get("source") == "audit"
+              and jobs.get("completed_only") is True,
+              json.dumps(jobs)[:200])
+    chk.check("/api/jobs count matches jobs length",
+              isinstance(jobs, dict) and jobs.get("count") == len(jobs.get("jobs", [])),
+              json.dumps(jobs)[:200])
+    chk.check("/api/jobs entries have job_id/model_id/node_id/status",
+              isinstance(jobs, dict) and len(jobs.get("jobs", [])) > 0
+              and all({"job_id", "model_id", "node_id", "status"} <= set(job)
+                      for job in jobs["jobs"]),
+              json.dumps(jobs)[:300])
+    chk.check("/api/jobs tokens_per_second is null (not measured)",
+              isinstance(jobs, dict)
+              and all(job.get("tokens_per_second") is None for job in jobs.get("jobs", [])),
+              json.dumps(jobs)[:300])
+    if not strict:
+        status, jobs_bearer = get("/api/jobs",
+                                 {**key_headers, "Authorization": f"Bearer {api_key}"})
+        chk.check("/api/jobs 200 with Authorization: Bearer and the same job ids as X-API-Key",
+                  status == 200 and isinstance(jobs_bearer, dict)
+                  and [job.get("job_id") for job in jobs_bearer.get("jobs", [])]
+                  == [job.get("job_id") for job in jobs.get("jobs", [])],
+                  f"{status} {json.dumps(jobs_bearer)[:200]}")
 
     status, rnd = get("/api/federation/rounds/latest", key_headers)
-    chk.check("GAP: GET /api/federation/rounds/latest is 404 not_found (no Gateway route)",
-              status == 404 and isinstance(rnd, dict)
-              and rnd.get("error", {}).get("code") == "not_found",
+    chk.check("GET /api/federation/rounds/latest 200 (defined no-round, not 404)",
+              status == 200 and isinstance(rnd, dict),
               f"{status} {json.dumps(rnd)[:200]}")
+    chk.check("/api/federation/rounds/latest enabled/available with round or explicit reason",
+              isinstance(rnd, dict) and rnd.get("enabled") is True
+              and rnd.get("state") == "available"
+              and (rnd.get("round") is not None
+                   or "no round listing" in rnd.get("reason", "")),
+              json.dumps(rnd)[:300])
 
     status, fed = get("/api/federation/status", key_headers)
     chk.check("live: /api/federation/status 200 enabled/available",
@@ -282,14 +319,39 @@ def run_matrix(chk: Checker, gui_base: str, gateway_base: str, api_key: str,
 
     status, audit = get("/api/audit?limit=2", key_headers)
     if not strict:
-        # Trusted mode: the audit tail is the jobs fallback source.
-        chk.check("/api/audit 200 with entries (audit-tail fallback data)",
+        # Trusted mode: /api/jobs is served from this same audit ring, so
+        # cross-check its ids against real chat-completion audit entries.
+        chk.check("/api/audit 200 with entries (audit source for /api/jobs)",
                   status == 200 and isinstance(audit, dict) and len(audit.get("entries", [])) >= 1,
                   f"{status} {json.dumps(audit)[:200]}")
         entries = audit.get("entries", []) if isinstance(audit, dict) else []
         chk.check("/api/audit entries carry request_id",
                   len(entries) >= 1 and all("request_id" in e for e in entries),
                   json.dumps(audit)[:200])
+
+        status, audit_all = get("/api/audit?limit=50", key_headers)
+        chk.check("/api/audit?limit=50 200 for the /api/jobs cross-check",
+                  status == 200 and isinstance(audit_all, dict), f"{status}")
+        all_entries = audit_all.get("entries", []) if isinstance(audit_all, dict) else []
+        chat_entries = [
+            entry for entry in all_entries
+            if entry.get("method") == "POST" and entry.get("path") == "/v1/chat/completions"
+        ]
+        chat_ids = {entry.get("request_id") for entry in chat_entries}
+        job_ids = [job.get("job_id") for job in jobs.get("jobs", [])]
+        chk.check("/api/jobs ids are real chat-completion audit entries (no non-chat rows)",
+                  bool(job_ids) and all(job_id in chat_ids for job_id in job_ids),
+                  f"{len(job_ids)} jobs vs {len(chat_ids)} chat entries")
+        chk.check("/api/jobs rows carry status/http_status/worker_outcome",
+                  bool(job_ids)
+                  and all({"status", "http_status", "worker_outcome"} <= set(job)
+                          for job in jobs["jobs"]),
+                  json.dumps(jobs["jobs"][:2]))
+        first_job = jobs["jobs"][0].get("job_id") if jobs.get("jobs") else None
+        newest_chat = chat_entries[-1].get("request_id") if chat_entries else None
+        chk.check("/api/jobs newest row is the newest chat completion",
+                  first_job is not None and first_job == newest_chat,
+                  f"first job={first_job!r} newest chat={newest_chat!r}")
     # Strict mode: /api/audit must be 401 admin_unauthorized; asserted below.
 
     status, plugin = get("/api/plugin/status", key_headers)
@@ -318,6 +380,20 @@ def run_matrix(chk: Checker, gui_base: str, gateway_base: str, api_key: str,
         chk.check("/api/federation/status still 200 with API key",
                   status == 200 and isinstance(fed, dict) and fed.get("enabled") is True,
                   f"{status} {json.dumps(fed)[:200]}")
+        status, body = get("/api/jobs", key_headers)
+        chk.check("/api/jobs with API key only is 401 admin_unauthorized (strict)",
+                  status == 401 and isinstance(body, dict)
+                  and body.get("error", {}).get("code") == "admin_unauthorized",
+                  f"{status} {json.dumps(body)[:200]}")
+        status, body = get("/api/jobs", admin_headers)
+        chk.check("/api/jobs with API key + X-Admin-Key is 200 (strict)",
+                  status == 200 and isinstance(body, dict)
+                  and isinstance(body.get("jobs"), list),
+                  f"{status} {json.dumps(body)[:200]}")
+        status, body = get("/api/federation/rounds/latest", key_headers)
+        chk.check("/api/federation/rounds/latest is 200 with API key only (strict)",
+                  status == 200 and isinstance(body, dict),
+                  f"{status} {json.dumps(body)[:200]}")
 
 
 def run_node_harness(chk: Checker, gui_base: str, api_key: str, label: str) -> None:

@@ -39,44 +39,49 @@ is how the dashboard's job/FL fallbacks behave.
 | `GET /api/nodes` | API key | exists | nodes table |
 | `GET /api/plugin/status` | API key | exists | plugin card |
 | `GET /api/federation/status` | API key | exists, but returns only `enabled`/`state`/`coordinator_status` (federationd `/v1/federation/status` is `{"status":"ok"}`) | shows state; tries round endpoint below |
-| `GET /api/jobs` | API key | **not defined** | 404 → `/api/audit?limit=10` fallback, panel renamed **Recent requests** |
-| `GET /api/federation/rounds/latest` | API key | **not defined** | 404 → FL panel shows state + "no active round detail" |
+| `GET /api/jobs` | API key; admin-gated when `GATEWAY_ADMIN_KEY` is set (strict: 401 `admin_unauthorized`) | implemented (`{"count":N,"jobs":[...],"source":"audit","completed_only":true,"limit":<n>,"note":...}`) | completed-only audit-derived rows, newest first; no fabrication; limit default 50 / cap 1000, invalid limit 400 |
+| `GET /api/federation/rounds/latest` | API key | implemented (`{"enabled","state","healthy","coordinator","round":null|<round>,"reason","source"}`) | coordinator status proxied; explicit `round:null` + reason (v1.0 has no round listing/detail); 503 `federation_unavailable` when unreachable |
 | `GET /api/audit?limit=n` | API key + `X-Admin-Key` when `GATEWAY_ADMIN_KEY` is set | exists (`{"entries":[...],"count":N}`) | fallback job list; no admin header is sent by the UI |
 
-### 2.1 Recommended additions (small, additive)
+### 2.1 Implemented in v1.0.4 (cleanup wave)
 
 ```
 GET /api/jobs
-  Auth: API key (no admin key)
-  200 {"count":3,
+  Auth: API key (no admin key); admin-gated (401 admin_unauthorized) when
+        GATEWAY_ADMIN_KEY is set and the client omits X-Admin-Key
+  200 {"count":N,
        "jobs":[
-         {"job_id":"job_7f3a2c91","model_id":"llama-3.2-1b","node_id":"gpu-node-01",
-          "status":"running","created_at":"2026-12-28T00:00:00Z",
-          "started_at":"2026-12-28T00:00:05Z","tokens_per_second":42.5,"error":null}
-       ]}
+         {"job_id":"<audit request_id>","model_id":"...","node_id":"...",
+          "status":"completed","created_at":"...","started_at":null,
+          "duration_ms":null,"tokens_per_second":null,"error":"",
+          "http_status":200,"worker_outcome":"success"}
+       ],
+       "source":"audit","completed_only":true,"limit":50,
+       "note":"v1.0 Gateway has no job queue; tokens_per_second is not measured."}
 ```
-
-`status` should be one of `queued|running|loading|streaming|succeeded|failed`
-(the UI treats the first five as active and filters the rest). The UI also
-accepts `id`, `model`, `node`, and `updates_received`/`updates_expected` aliases.
+Jobs are audit-derived, completed-only, newest first, default limit 50 / cap
+1000; invalid limit (0, -1, non-numeric) is 400 `invalid_request`; `limit>1000`
+caps to 1000; POST is 405 with `Allow: GET`; rejected/never-reached requests
+are excluded. `tokens_per_second`/`duration_ms`/`started_at` are null in v1.0
+(completion-only records; throughput not measured).
 
 ```
 GET /api/federation/rounds/latest
   Auth: API key
-  200 {"round_id":"fl-beta-0007","status":"running","strategy":"fedavg",
-       "base_model":"tests/fixtures/fl-tiny-llama/hf","dimension":64,"f":1,"m":3,
-       "participants":[{"client_id":"client-a"},{"client_id":"client-b"}],
-       "accepted":2,"expected":3,
-       "created_at":"...","updated_at":"...",
-       "digest":"sha256:...","error":null}
+  200 {"enabled":true,"state":"available","healthy":true,
+       "coordinator":"http://127.0.0.1:<fed>",
+       "round":null,
+       "reason":"the v1.0 coordinator exposes no round listing (GET
+                /v1/federation/status returns status only); no round detail is
+                available, and none is fabricated",
+       "source":"coordinator /v1/federation/status (proxied)"}
 ```
+When the coordinator is unreachable the endpoint returns 503
+`federation_unavailable`. v1.0 has no round listing/detail; the endpoint returns
+the coordinator status or an explicit `round:null` + reason, never fabricated.
 
-Equivalently, include a top-level `round` (or `coordinator_status.round`) in
-`GET /api/federation/status`. The UI checks top level, `coordinator_status`, and
-a `rounds` array, then falls back to `/api/federation/rounds/latest`.
-
-Do not change existing routes or the bridge contract for this; additive endpoints
-only. If `/api/jobs` is added, the audit fallback is unused but harmless.
+Do not change existing routes or the bridge contract; these are additive
+routes. If `/api/jobs` is used, the audit fallback is unused but harmless.
 
 ## 3. Error/auth behavior expected by the UI
 
@@ -122,31 +127,41 @@ installed.
   `required: false` / `configured: false` when the optional AF_XDP plugin is
   absent, and the core runs on `ggml-rpc`.
 
-## 6. Verification status (as of 2026-12-28)
+## 6. Verification status (as of 2026-12-29)
 
 - `python3 gui/smoke_test.py`: **PASS (10 checks)** — self-contained UI,
   public endpoints, auth (401 without/wrong, 200 with both headers), nodes,
-  plugin, FL status + round 2/3, jobs, audit limit, 404.
+  plugin, FL status + round 2/3, jobs (new route), audit limit, 404.
 - `make gui-build` and `make test-gui`: same checks via Makefile targets.
 - Headless browser screenshot: `gui/screenshots/dashboard-mock.png` (when
   `--browser`/browser harness is available).
-- Live Gateway run: against a real Gateway on :8002 with a test key and one
-  registered node, `/health` 200, `/api/nodes` 200 (1 node), `/api/plugin/status`
-  200 (`configured:false`, `required:false`), `/api/federation/status` 200
-  (`enabled:false`, disabled), `/api/jobs` 404 (expected gap), `/api/audit?limit=3`
-  200, `/metrics` 200. The dashboard proxied through it rendered the node, the
-  **Recent requests** audit fallback, the optional-plugin card, 25 metric series,
-  and the "Federation is not configured" FL state. Headless screenshots:
+- Live Gateway run: against a real Gateway with a test key and one registered
+  node, `/health` 200, `/api/nodes` 200 (1 node), `/api/plugin/status` 200
+  (`configured:false`, `required:false`), `/api/federation/status` 200
+  (`enabled:false`, disabled), `/api/jobs` 200 (audit-derived, completed-only,
+  real chat-completion request id), `/api/federation/rounds/latest` 200 with
+  `round:null` + explicit reason (or the round when the coordinator exposes
+  one), `/api/audit?limit=3` 200, `/metrics` 200. The dashboard proxied through
+  it rendered the nodes, jobs panel, optional-plugin card, 25 metric series, and
+  the FL state (no fabricated jobs/rounds). Live proxy: **51/51**; client
+  fallback: **40/40** through the live proxy / **28/28** standalone; gateway
+  tests include the new jobs/rounds endpoints; `scripts/gateway_e2e.sh` PASS
+  (fail-closed 502/503 + Retry-After after worker loss). Headless screenshots:
   `gui/screenshots/dashboard-mock.png` and `dashboard-live.png`.
 
 Open risks / cross-agent needs:
 
-1. Add `GET /api/jobs` (API key) or accept the audit fallback with admin-key
-   handling; otherwise live "active jobs" is really "recent HTTP requests".
-2. Add `GET /api/federation/rounds/latest` (or include the round in
-   `/api/federation/status`); otherwise the FL panel shows enabled/state only.
-3. If `GATEWAY_ADMIN_KEY` is set, `/api/audit` requires `X-Admin-Key`; add an
-   admin-key field or rely on `/api/jobs`.
+1. RESOLVED (v1.0.4): `GET /api/jobs` is implemented (admin-gated,
+   audit-derived/completed-only, limit/cap); the live proxy/fixture suites pass
+   51/51 and 40/40. The `/api/audit` admin-key requirement remains for direct
+   audit clients; the dashboard uses `/api/jobs` where available.
+2. RESOLVED (v1.0.4): `GET /api/federation/rounds/latest` is implemented and
+   returns the coordinator status or an explicit `round:null` + reason; the FL
+   panel no longer relies on a 404 fallback. Extending it to real rounds needs a
+   coordinator listing/detail endpoint (out of scope).
+3. STILL APPLICABLE: if `GATEWAY_ADMIN_KEY` is set, `/api/audit` requires
+   `X-Admin-Key`; the dashboard shows a clear admin note in strict mode and
+   uses `/api/jobs` where available.
 4. Gateway static serving/proxying is a deployment choice; if not implemented,
    use `make gui-dev GATEWAY_URL=...` (the UI still works, with the same-origin
    limitation avoided by the proxy).

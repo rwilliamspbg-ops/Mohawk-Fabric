@@ -95,40 +95,35 @@ def mock_nodes() -> dict:
 
 
 def mock_jobs() -> dict:
+    """Recent completed attempts derived from mock_audit(), matching the real
+    Gateway GET /api/jobs contract (audit-derived, completed-only, no queue).
+    Non-chat audit entries (e.g. GET /api/nodes) are excluded like the real
+    Gateway excludes requests that never reached a worker."""
+    jobs = []
+    for entry in mock_audit()["entries"]:
+        if entry["method"] != "POST" or entry["path"] != "/v1/chat/completions":
+            continue
+        failed = entry["status"] >= 400 or entry.get("worker_outcome") not in ("", "success")
+        jobs.append({
+            "job_id": entry["request_id"],
+            "model_id": entry.get("model") or "—",
+            "node_id": entry.get("node_id") or "—",
+            "status": "failed" if failed else "completed",
+            "created_at": entry["timestamp"],
+            "started_at": None,
+            "duration_ms": entry["duration_ms"],
+            "tokens_per_second": None,
+            "error": entry.get("error_code") or "",
+            "http_status": entry["status"],
+            "worker_outcome": entry.get("worker_outcome") or "",
+        })
     return {
-        "jobs": [
-            {
-                "job_id": "job_7f3a2c91",
-                "model_id": "llama-3.2-1b",
-                "node_id": "gpu-node-01",
-                "status": "running",
-                "created_at": iso_age(305),
-                "started_at": iso_age(298),
-                "tokens_per_second": 42.5,
-                "error": None,
-            },
-            {
-                "job_id": "job_91ab04d2",
-                "model_id": "qwen2.5-0.5b",
-                "node_id": "cpu-node-01",
-                "status": "queued",
-                "created_at": iso_age(18),
-                "started_at": None,
-                "tokens_per_second": None,
-                "error": None,
-            },
-            {
-                "job_id": "job_2d8e51b7",
-                "model_id": "llama-3.2-1b",
-                "node_id": "gpu-node-01",
-                "status": "loading",
-                "created_at": iso_age(121),
-                "started_at": iso_age(118),
-                "tokens_per_second": None,
-                "error": None,
-            },
-        ],
-        "count": 3,
+        "jobs": jobs,
+        "count": len(jobs),
+        "source": "audit",
+        "completed_only": True,
+        "limit": 50,
+        "note": "mock data derived from the mock audit ring; v1.0 has no job queue.",
     }
 
 
@@ -293,8 +288,18 @@ class MockGateway:
             return 200, json.dumps(mock_federation_status()).encode(), "application/json", {}
 
         if path == "/api/federation/rounds/latest":
-            round = mock_round()
-            return 200, json.dumps(round).encode(), "application/json", {}
+            # Same envelope the real Gateway documents: enabled/state plus the
+            # round when one exists, or {"round": null, "reason": ...} when it
+            # does not. The mock always has a running round for the demo.
+            return 200, json.dumps({
+                "enabled": True,
+                "state": "running",
+                "coordinator": "mock://federationd",
+                "healthy": True,
+                "round": mock_round(),
+                "reason": "",
+                "source": "mock coordinator /v1/federation/status (proxied)",
+            }).encode(), "application/json", {}
 
         if path == "/api/jobs":
             return 200, json.dumps(mock_jobs()).encode(), "application/json", {}

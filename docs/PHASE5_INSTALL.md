@@ -519,11 +519,13 @@ that can sign without D's dry-run path. SBOM generation is D's
   GGUF and a bridge adapter; tensor-split placement/multi-node behavior remains
   outside packaging.
 * Cross-arm binaries (both the control plane and the Gateway) are ELF-checked
-  and, per the prior 2026-12-29 record, executed under qemu-user via
-  `make test-arm64-qemu` (`/ready` 200 and a full chat completion); this
-  integration pass did not rerun that gate because `qemu-aarch64-static` is
-  absent (exit 2), and the script defaults to the v1.0.0 tarball. Native arm64
-  hardware is not run.
+  and executed under qemu-user via `make test-arm64-qemu` (`/health` 200,
+  `/ready` 200, full chat completion); rerun 2026-12-29 with the v1.0.3 signed
+  tarball (`ARM64_TARBALL=release/1.0.3-signed/…arm64.tar.gz`) and exit 0,
+  using qemu-aarch64-static 8.2.2 from the Ubuntu `qemu-user-static` .deb
+  extracted without installing (`qemu-user-static` has no candidate in resolute).
+  The script still defaults to the v1.0.0 tarball. Native arm64 hardware is
+  not run.
 * The mock worker is a stub; it is not evidence of inference throughput,
   latency, or multi-node split behavior. Those gates are `make two-node`,
   `make failover`, and `make parity` with real RPC workers.

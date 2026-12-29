@@ -45,7 +45,7 @@ statement is superseded by the integration results below.
 | Check | Result | Notes |
 | --- | --- | --- |
 | `make verify` | exit 0 | lint, Go+Rust tests, contract 6 examples/8 artifacts, license gate |
-| `make test-gateway` | exit 0 | auth, routing/OpenAI shape, deterministic placement, fail-closed no-retry, failover, streaming, validation, audit, metrics, admin key, federation/plugin, no-workers/capacity, ready |
+| `make test-gateway` | exit 0 | auth, routing/OpenAI shape, deterministic placement, fail-closed no-retry, failover, streaming, validation, audit, metrics, admin key, federation/plugin, no-workers/capacity, ready, plus new `/api/jobs` (empty/shape/limit/cap/405/401) and `/api/federation/rounds/latest` (200/round:null/503) gateway tests |
 | `make two-node` | exit 0 | rerun 2026-12-29: `stories15M-q4_0`, RPC workers with 4/3 layer split (7 layers), content/usage present; log `/tmp/two-node-run.log` |
 | `make test-gui` | exit 0 | 10/10 checks: self-contained HTML, assets/endpoint wiring, public endpoints, auth 401/200 both headers, nodes, optional plugin, federation + FL round 2/3, 3 jobs, audit limit, unknown 404 |
 | `scripts/gateway_e2e.sh` | PASS twice | real built CP+Gateway+stub worker; auth/OpenAI/streaming/audit/metrics/federation; worker loss -> fail-closed 502/503 + Retry-After, no in-flight retry. Uses ephemeral ports; a stale clean-room control plane on :18081 caused one false 502 before the fix |
@@ -54,13 +54,13 @@ statement is superseded by the integration results below.
 | `make sdk-conformance` | exit 0 | 9/9 checks; Python 6/6 + 8/8 + 9/9; Go 6/6 + 8/8 + 15/15; Rust 6/6 + 8/8 + 40/40; TS 6/6 + 8/8 + 26/26 |
 | `make sdk-conformance-live` | exit 0, 24/24 | 6/6 core integration checks per SDK against a real CP+Gateway+worker |
 | `scripts/sdk_conformance_live.sh` preflight | exit 0 | refuses in-use ports, `require_alive` per process, Gateway `/version` == VERSION (mock suite stays strict 9/9) |
-| `gui/test_live_proxy.py` | **33/33** | trusted + strict live proxy matrices and fixture scenarios; documented `/api/jobs` and `/api/federation/rounds/latest` 404 fallbacks |
+| `gui/test_live_proxy.py` | **51/51** | trusted + strict live proxy matrices and fixture scenarios; `/api/jobs` (200/shape, admin strict 401, limit/cap) and `/api/federation/rounds/latest` (200/round:null+reason, 503) implemented; no fabricated data |
 | `node gui/test_client_fallback.js` | **9/9** | real `gui/js/api.js` + `gui/js/app.js` in a DOM stub against the live proxy; strict X-Admin-Key note |
-| `make security` | exit 0 | license self-test + 176-file gate (0 hits); SBOM 3 files/1,043 components; mTLS PASS + 3 negatives; Go fuzz 204,549 execs/9 interesting; Rust harness; signing dry-run/verify |
+| `make security` | exit 0 | license self-test + 179-file gate (0 hits); SBOM 5 files/1,162 components (binary/image provenance); mTLS PASS + 3 negatives; Go fuzz 204,549 execs/9 interesting; Rust harness; signing dry-run/verify. Hardening CI (`.github/workflows/security-hardening.yml`: secret scanning, cert expiry, PKI revocation, longer fuzz, OSV gate) implemented with local self-test/real-scan evidence; workflow not yet run by GitHub Actions |
 | `make package-check` | exit 0 | v1.0.2 release/1.0.2 artifacts (control-plane + Gateway): checksums/layout/no weights/paths + amd64 smoke + arm64 ELF |
 | `make helm-gateway-check` | exit 0 | default 2/2 no Gateway; enabled 3/3 + Secret/Job; Gateway image/MF_SERVICE/:8000/CP URL/probes/registration |
 | Full clean-room with Gateway | **PASS 16 / 0 / 0** | rerun 2026-12-29 with 1.0.2 artifacts; `deploy/evidence/clean-room.log` |
-| `make test-arm64-qemu` | not rerun here | prior record PASS 2026-12-29; qemu-aarch64-static absent (exit 2); script defaults to 1.0.0 tarball |
+| `make test-arm64-qemu` | **exit 0, PASS** | rerun 2026-12-29 with the signed v1.0.3 tarball (`ARM64_TARBALL=release/1.0.3-signed/...arm64.tar.gz`, `QEMU_AARCH64`=qemu-aarch64-static 8.2.2 from the Ubuntu `qemu-user-static` .deb extracted without installing); arm64 CP `/health` 200, Gateway `/ready` 200, full chat completion with usage; native hardware not run; script defaults to the 1.0.0 tarball |
 
 ## Priority order (default)
 

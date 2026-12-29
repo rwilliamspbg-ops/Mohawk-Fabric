@@ -12,6 +12,15 @@ chart-version-aware. Pre-release `v1.0.0-rc.1` also exists.
 Scope: Apache-2.0 core; optional separate AGPL-3.0 AF_XDP plugin; FL Beta only
 (tiny/LoRA, 2–3 LAN clients).
 
+**v1.0.4 candidate (cleanup wave, 2026-12-29):** the cleanup wave closes the
+documented non-blockers — Gateway `/api/jobs` and `/api/federation/rounds/latest`
+(51/51 live, 40/40 client, gateway tests), the five §8 CI hardening jobs
+(`security-hardening.yml`, self-tests/real scans), toolchain 1.27.2 pin +
+binary/image SBOM provenance (5 files/1,162 components), and arm64 qemu PASS
+with the v1.0.3 signed tarball. v1.0.4 is packaged/signed/tagged/published after
+the final gates; the clean download verify/URL are filled in the v1.0.4 release
+notes after publication. v1.0.3 remains the last published release until then.
+
 **Verdict: v1.0.3 — released; v1.0.2 remains published.** Integration,
 real-inference E2E, mTLS, packaging, arm64 qemu execution, and live SDK
 conformance are green. The Gateway/control plane, packaging, security hooks,
@@ -19,8 +28,10 @@ SDKs, and GUI work are implemented; real inference now runs through the Gateway
 against a GGUF model via a thin bridge adapter (`make gateway-e2e-real`, PASS),
 mTLS is wired into both listeners (`make test-mtls-e2e`, PASS, including the
 Gateway→control-plane mTLS link and fail-closed startup), arm64 binaries execute
-under qemu-user (`make test-arm64-qemu`, recorded PASS 2026-12-29; not rerun in
-this pass because `qemu-aarch64-static` is absent, exit 2), and all four
+under qemu-user (`make test-arm64-qemu`, PASS 2026-12-29 rerun with the v1.0.3
+signed arm64 tarball, exit 0; qemu-aarch64-static 8.2.2 from the Ubuntu
+`qemu-user-static` .deb without installing because `qemu-user-static` has no
+candidate in resolute), and all four
 SDK suites run against a real Gateway (`make sdk-conformance-live`, 24/24 core
 checks; mock 9/9). v1.0.0 was packaged with `dirty_tree: false`, signed with the pinned EC P-256 key
 (fingerprint `B3:CB:33:04:...:DF:D5`), and published with 9 signed artifacts;
@@ -29,9 +40,9 @@ key using the fixed signing default (VERSION resolved from the release VERSION
 file, so no 0.1.0 mislabel), and **v1.0.3 is released from the docs-only commit
 `6f42241` on top of the code/clean commit `7051614`** (Helm coverage image check made
 chart-version-aware), with the packaging manifest recording `6f42241` and
-`dirty_tree: false`. Remaining: native arm64 hardware (qemu is not native),
-toolchain/SBOM depth notes, and the Phase 2 harness (not rerun in this
-integration). The FL Beta full real gate was rerun 2026-12-29 after
+`dirty_tree: false`. Remaining: native arm64 hardware (qemu is not native), image/CI toolchain
+parity (Dockerfile base image is floating), and the Phase 2 harness (not rerun
+in this integration). The FL Beta full real gate was rerun 2026-12-29 after
 provisioning `/tmp/flvenv312` and the CPU llama.cpp build: PASS 6/6 scenarios,
 445 PASS lines, 0 failed/notes/unverified (205 scenario checks). Helm Gateway
 coverage is resolved in `d38e21d` (post-v1.0.2) and the `7051614` Helm check
@@ -92,7 +103,7 @@ upstream; mTLS is wired and e2e-tested.
 | Final release signing dry-run | **PASS** | `VERSION=1.0.0` sign/verify over `release/1.0.0` (9 artifacts, manifest OK); tampered copy detected; ephemeral key, not for publication |
 | `make package-check` | **exit 0** | current `release/1.0.2` (control-plane + Gateway): tarball checksums/layout/no weights/paths, amd64+arm64 ELF, Gateway full-stack smoke with mock worker |
 | `make helm-gateway-check` | **exit 0** | default render 2 Deployments/2 Services/0 Jobs/no Gateway; enabled render 3 Deployments/3 Services/1 Job/1 Secret; Gateway core image, MF_SERVICE=gateway, :8000, CP URL, secret refs, `/ready`/`/health`, registration Job |
-| `make test-arm64-qemu` | **not rerun here** | prior record PASS 2026-12-29: released arm64 CP+Gateway under qemu-aarch64, `/ready` 200, full chat completion with usage; native hardware not run. This pass fails at preflight because `qemu-aarch64-static` is absent (exit 2); the script defaults to the v1.0.0 tarball, so a current check needs `ARM64_TARBALL=release/1.0.2-signed/mohawk-control-plane_1.0.2_linux_arm64.tar.gz` |
+| `make test-arm64-qemu` | **exit 0, PASS** | rerun 2026-12-29 with the signed v1.0.3 tarball: `ARM64_TARBALL=release/1.0.3-signed/mohawk-control-plane_1.0.3_linux_arm64.tar.gz` and `QEMU_AARCH64=<qemu-aarch64-static 8.2.2 from the qemu-user-static .deb>` `make test-arm64-qemu`; arm64 CP `/health` 200, Gateway `/ready` 200, full chat completion with usage (5 tokens); native hardware not run |
 | `make cleanroom` | **PASS (0 failures / 0 skips) with Gateway** | rerun 2026-12-29; log `deploy/evidence/clean-room.log`; includes tarball Gateway install, Docker CP+Gateway, kubectl optional gateway, Helm (default 2/2 and enabled 3/3 + Secret/Job), and weight/AGPL/path scans; release check uses 1.0.2 artifacts and includes the Gateway full-stack smoke |
 | Real Phase 2 / FL full real | Phase 2 **not rerun in this integration**; FL full real **RERUN PASS 6/6, 445 PASS lines, 0 failed/notes/unverified** | `make phase2` needs a separate RPC-enabled llama.cpp/GGUF harness (not invoked here). `make fl-beta-full` rerun 2026-12-29 after provisioning `/tmp/flvenv312` (Python 3.14, torch 2.16.0+cpu, transformers 5.27.1, peft 0.22.0) and `/home/ryan/.local/llama/src/build/bin/llama-server` + `convert_lora_to_gguf.py`; per-scenario summary 46/39/43/10/23/44 (205 checks); log `/tmp/fl-full-run.log` |
 
@@ -143,7 +154,7 @@ harness scope limitation, not a test failure.
 - [x] `make security` green (dry-run signing)
 - [x] Wire mTLS into Gateway/control plane (`control-plane/internal/tlscfg` + both mains); `make test-mtls-e2e` PASS: both listeners require client certs, the Gateway→CP https link works, and TLS-without-CA refuses to start
 - [x] Sign the final clean artifact set with a pinned key/OIDC flow; verify and publish (pinned EC P-256 key, fingerprint `B3:CB:33:04:...:DF:D5`, bundle `release/1.0.2-signed`, verify OK; v1.0.2 is tagged/published)
-- [x] Arm64 execution via qemu-user — recorded PASS 2026-12-29 (`make test-arm64-qemu`): released arm64 CP+Gateway run, `/ready` 200, chat completion with usage; native hardware not run; not rerun here because `qemu-aarch64-static` is absent (exit 2). Helm Gateway coverage is resolved post-v1.0.2 in `d38e21d` (not in v1.0.2; see item 5).
+- [x] Arm64 execution via qemu-user — PASS 2026-12-29 (`make test-arm64-qemu`, rerun this pass with the v1.0.3 signed tarball, exit 0): arm64 CP+Gateway run, `/health` 200, `/ready` 200, chat completion with usage; qemu-aarch64-static 8.2.2 from the Ubuntu `qemu-user-static` .deb extracted without installing (`qemu-user-static` has no candidate in resolute); native hardware not run. Helm Gateway coverage is resolved post-v1.0.2 in `d38e21d` (not in v1.0.2; see item 5).
 
 ### P1 — SDKs / docs / FL polish
 
@@ -202,12 +213,15 @@ harness scope limitation, not a test failure.
    bundle path at packaging.
 5. **RESOLVED (post-release) — arm64 execution via qemu-user.** `make
    test-arm64-qemu` runs the released arm64 control plane + Gateway under
-   qemu-aarch64 with a mock worker; the prior record (2026-12-29) shows it
-   PASSing (both binaries execute, `/ready` 200, full chat completion with
-   usage). It was not rerun in this integration pass: `qemu-aarch64-static` is
-   absent (preflight exit 2), and the script defaults to the v1.0.0 tarball, so
-   a current check needs `ARM64_TARBALL=release/1.0.2-signed/…arm64.tar.gz`.
-   Native arm64 hardware is still not run here.
+   qemu-aarch64 with a mock worker; rerun 2026-12-29 with the v1.0.3 signed
+   tarball (`ARM64_TARBALL=release/1.0.3-signed/…arm64.tar.gz`,
+   `QEMU_AARCH64` pointing at qemu-aarch64-static 8.2.2 from the Ubuntu
+   `qemu-user-static` .deb without installing), exit 0, `/health` 200,
+   `/ready` 200, full chat completion with usage. The script still defaults to
+   the v1.0.0 tarball, so pass `ARM64_TARBALL` for current checks;
+   `qemu-user-static` has no candidate in resolute, which is why the gate uses
+   the noble `qemu-user-static` .deb extracted without installing. Native arm64
+   hardware is still not run here.
    **RESOLVED (post-v1.0.2, merged `d38e21d`) — Helm Gateway coverage.** The chart
    now renders the Gateway when `gateway.enabled=true`: the core image with
    MF_SERVICE=gateway (:8000), a placeholder secret (replace before use or use
@@ -256,12 +270,15 @@ harness scope limitation, not a test failure.
    harness (14/14, 2 notes), preflight/engine assertions, and per-scenario PASS
    lines. Exit 0; log `/tmp/fl-full-run.log`. This was previously carried from
    prior work; it is now a fresh rerun on the current tree.
-9. **SBOM/fuzzing scope.** SBOM covers workspace/manifests, not container-image
-   or binary build provenance; fuzzing is bounded/deterministic, not exhaustive.
-   No CRL/OCSP/revocation, HSM, or production CA governance; lab PKI only.
-10. **Toolchain drift.** Host Go is 1.26.8 while the control-plane module pins
-   `go 1.27.2`; all builds/tests pass with the installed toolchain. Document the
-   supported minimum or align the pin before the next release.
+9. **SBOM/fuzzing scope.** SBOM coverage now includes built-binary provenance and
+   container-image inventories (`scripts/sbom.py binary`/`image`, pinned syft
+   1.19.0), but SBOMs remain inventories, not vulnerability scans (grype is
+   Agent-Security's), and fuzzing is bounded/deterministic, not exhaustive. No
+   CRL/OCSP/revocation, HSM, or production CA governance; lab PKI only.
+10. **Toolchain.** CI and `.tool-versions` pin Go 1.27.2; the host default 1.26.8
+    builds via `GOTOOLCHAIN=auto` (verified). The Docker build still uses floating
+    `golang:1.27-bookworm` (1.27.5), so image binaries differ from CI 1.27.2
+    builds by hash; pin the Dockerfile base for parity.
 11. **Release hygiene.** `release/` and `control-plane/build/` are build output
     (gitignored). v1.0.2 was built, tagged, signed, and published from clean
     commit `816f71f` (`dirty_tree: false` in the 1.0.2 manifest), and v1.0.3
@@ -344,8 +361,10 @@ docs-only commit `6f42241` on top of the code/clean commit `7051614`**; v1.0.2
 (`816f71f`) remains published and unchanged. The sharded-planning-only scope
 decision remains; Helm Gateway coverage is resolved in `d38e21d` (post-v1.0.2)
 and `7051614` makes the coverage check chart-version-aware, and both ship in
-v1.0.3. Real inference, mTLS, arm64 qemu execution (prior record 2026-12-29;
-not rerun here without qemu-user-static), and live SDK conformance are green.
+v1.0.3. Real inference, mTLS, arm64 qemu execution (PASS 2026-12-29, rerun with the
+v1.0.3 signed tarball under qemu-aarch64-static 8.2.2 from the Ubuntu
+`qemu-user-static` .deb without installing; `qemu-user-static` has no candidate in
+resolute), and live SDK conformance are green.
 The FL Beta full real gate was rerun 2026-12-29 after provisioning
 `/tmp/flvenv312` and the CPU llama.cpp build: PASS 6/6 scenarios, 445 PASS
 lines, 0 failed/notes/unverified (205 scenario checks). Phase 2 (`make phase2`)
@@ -363,6 +382,15 @@ Release mechanics:
    (`release/1.0.3-signed`, manifest records `6f42241`, `dirty_tree: false`), then
    appends the post-publication clean download verify and GitHub release URL.
    README/phase tables/WBS/release notes are updated to the released state.
-3. Post-v1.0 (tracked, not tag blockers if deferred): native arm64 hardware
-   validation (qemu is not native), toolchain pin/SBOM depth, and the
+3. v1.0.4 candidate — pending the cleanup wave: the cleanup commit (GUI routes,
+   §8 hardening CI, toolchain/SBOM provenance, arm64 qemu PASS, docs) then a
+   docs-only release-state commit (README/RELEASE_NOTES_v1.0.4 with the
+   `<parent to fill>` clean download verify section). Parent runs `make package`,
+   `make package-check`, full `make cleanroom` with Gateway, `make security`,
+   sign/verify/tag/publish (`release/1.0.4-signed`, manifest records the
+   docs-only commit, `dirty_tree: false`), then appends the post-publication
+   clean download verify and GitHub release URL. README/WBS/release notes are
+   updated to the v1.0.4 released state.
+4. Post-v1.0 (tracked, not tag blockers if deferred): native arm64 hardware
+   validation (qemu is not native), image/CI toolchain parity, and the
    cross-SDK live-suite expansion beyond core integration checks.

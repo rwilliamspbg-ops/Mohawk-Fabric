@@ -125,7 +125,7 @@ claims are not made from tiny loopback runs or warmed builds.
 | Packaging / install | `install.sh`, Docker/Compose, K8s/Helm, release artifacts, clean-room script | Implemented; clean-room 16/0/0 with Gateway; package-check/gateway-smoke/docker-smoke green |
 | Security / supply chain | mTLS package/wiring, SBOM, fuzz, signing/verify, rotation docs | Implemented; `make security` green; mTLS wired into both listeners (`make test-mtls-e2e` PASS); v1.0.2 signed/published; v1.0.3 released from `6f42241` (`7051614` code/clean commit, manifest `dirty_tree: false`, pinned EC P-256 key, no private key); Lean proofs not started |
 | SDKs | Go/Rust/Python/TypeScript thin clients + conformance | Implemented; `make sdk-conformance` 9/9 |
-| GUI | Operator dashboard (`gui/`) | Implemented; `make test-gui` 10/10; see `docs/GUI.md` |
+| GUI | Operator dashboard (`gui/`) | Implemented; `make test-gui` 10/10; live proxy 51/51 incl. `/api/jobs` and `/api/federation/rounds/latest`; see `gui/README.md` and `docs/API.md` |
 
 ---
 
@@ -208,17 +208,22 @@ the tree:
   the AGPL plugin "not bundled"/"separate repository"; a manifest that merely
   names AGPL is still scanned. The self-test covers both cases; the current gate
   scans 176 source/manifest/lockfile files with 0 hits.
-- **GUI live gates** — `gui/test_live_proxy.py` runs the trusted and strict live
-  proxy matrices plus fixture scenarios (33/33, including the documented
-  `/api/jobs` and `/api/federation/rounds/latest` 404 fallbacks), and
-  `gui/test_client_fallback.js` passes 9/9 against the same live proxy.
+- **GUI live gates** — `gui/test_live_proxy.py` passes 51/51 (trusted + strict
+  live proxy matrices and fixture scenarios) including `/api/jobs` and
+  `/api/federation/rounds/latest` (200/shape; the jobs panel is
+  audit-derived/completed-only, admin-gated when `GATEWAY_ADMIN_KEY` is set; the
+  rounds/latest endpoint returns the coordinator status or an explicit
+  `round:null` reason, never fabricated), and `gui/test_client_fallback.js`
+  passes 28/28 standalone / 40/40 through the live proxy.
 - **CI** — `permissions: contents: read`; Helm pinned to `v3.16.3` in `ci.yml`
   and `package.yml`; `actions/setup-go` added to the package cleanroom job.
 - **Docs alignment** — README/readiness/WBS/PHASE3/PHASE4/PHASE5/quickstart/
   clean-room/benchmarks aligned with v1.0.2 (`816f71f`), the post-v1.0.2 Helm
   fix `d38e21d`, and the v1.0.3 release state (`6f42241`, code/clean commit
-  `7051614`, manifest `dirty_tree: false`); arm64/qemu not rerun here (prior
-  qemu record PASS 2026-12-29).
+  `7051614`, manifest `dirty_tree: false`); arm64/qemu rerun this pass with the v1.0.3
+  signed tarball under qemu-user (`make test-arm64-qemu`, exit 0, full chat
+  completion; qemu-aarch64-static 8.2.2 from the Ubuntu `qemu-user-static` .deb
+  without installing). Native hardware not run.
 
 ## Architecture
 
@@ -561,10 +566,23 @@ Helm Gateway coverage fix merged post-v1.0.2 in `d38e21d`.
 ### Remaining risks
 
 - **Native arm64 hardware:** arm64 binaries execute only under qemu-user
-  (`make test-arm64-qemu`, prior PASS 2026-12-29); this integration pass did
-  not rerun that gate because `qemu-aarch64-static` is absent (exit 2).
-- **Toolchain/SBOM depth:** host Go 1.26.8 vs module `go 1.27.2`; SBOM covers
-  workspace/manifests, not container-image or binary build provenance.
+  (`make test-arm64-qemu`, PASS 2026-12-29 with
+  `release/1.0.3-signed/mohawk-control-plane_1.0.3_linux_arm64.tar.gz`, exit 0;
+  `/health` 200, `/ready` 200, full chat completion with usage); this pass
+  reran it that way. `qemu-user-static` has no candidate in Ubuntu 26.04,
+  so the gate used the noble `qemu-user-static` .deb (qemu-aarch64-static
+  8.2.2) extracted without installing. Native hardware is not run and not claimed.
+- **Toolchain/SBOM depth:** CI (`ci.yml`, `package.yml`) and `.tool-versions`
+  pin Go 1.27.2; the host default 1.26.8 still builds via `GOTOOLCHAIN=auto`
+  (verified: `go build ./...` succeeds and binaries report go1.27.2). SBOM
+  generation now includes built-binary provenance (`scripts/sbom.py binary`:
+  SHA-256/512, Go version, build flags, VCS revision) and image SBOMs
+  (`scripts/sbom.py image`: pinned syft 1.19.0 inventory of image
+  packages/binaries plus image digest); generation is script-based and not yet
+  wired into a workflow (workflow edits in this wave were limited to toolchain
+  pins). Neither is a vulnerability scan (grype remains Agent-Security's), and
+  the Docker build uses floating `golang:1.27-bookworm` (1.27.5), so in-image
+  binary hashes differ from CI-built 1.27.2 binaries by design.
 - **Real GGUF/FL prerequisites:** the full real FL Beta gate was rerun on
   2026-12-29 after provisioning `/tmp/flvenv312` and the CPU llama.cpp build:
   PASS 6/6 scenarios, 445 PASS lines, 0 failed/notes/unverified
@@ -573,22 +591,33 @@ Helm Gateway coverage fix merged post-v1.0.2 in `d38e21d`.
   plus a llama.cpp build with the LoRA converter. Full Phase 2 (`make phase2`)
   is still not rerun in this integration and remains a separate RPC/GGUF
   harness; native arm64 hardware is not run (qemu-user only).
-- **GUI gaps (non-blocking):** `/api/jobs` and
-  `/api/federation/rounds/latest` are undefined; the dashboard uses documented
-  fallbacks (`/api/audit`, no-round message). With `GATEWAY_ADMIN_KEY` set,
-  `/api/audit` without `X-Admin-Key` returns 401; the live GUI gate expects
-  that note rather than a fabricated audit list (non-blocking).
+- **GUI routes (resolved this pass):** `/api/jobs` (admin-gated,
+  audit-derived/completed-only, limit/cap, no fabrication) and
+  `/api/federation/rounds/latest` (client-key-only, returns the coordinator
+  status or an explicit `round:null` + reason, 503 `federation_unavailable`
+  when unreachable) are implemented. With `GATEWAY_ADMIN_KEY` set, strict
+  `/api/jobs` returns 401 `admin_unauthorized` and the dashboard shows a clear
+  admin note; the `/api/audit` admin-key requirement remains documented.
+  Non-blocking: none for the routes; the 401/admin note is documented behavior.
 - **Sharded scope:** tensor-split execution through the Gateway is planning-only
   post-v1.0; the Phase 2 harness runs llama.cpp directly, not through the
   Gateway.
-- **Hardening:** no new hardening item was left open by the gates rerun; residual
-  hardening is tracked in `docs/PHASE4_SECURITY.md` §8 (CI secret scanning,
-  expiry monitoring, CRL/OCSP/internal CA, longer fuzz campaigns, dependency
-  vulnerability scanning).
+- **Hardening:** the five Phase 4 CI candidates are implemented in
+  `.github/workflows/security-hardening.yml` (secret scanning/history, cert
+  expiry, CRL/OCSP/internal-CA config, longer bounded fuzz, dependency
+  vulnerability gate) with `scripts/` checks and local evidence; `make security`
+  remains the license/fuzz/signing gate. Residual: production PKI/HSM, live
+  revocation/coverage guidance, and reachability/container/license analysis are
+  not implemented (see `docs/PHASE4_SECURITY.md` §8/§8.1).
 - **Release state:** v1.0.2 (`816f71f`) and v1.0.3 (`6f42241`, the docs-only commit
   on top of the code/clean commit `7051614`) are signed/published, with manifest
   `dirty_tree: false`. The Helm fix `d38e21d` is included in v1.0.3 together
   with the `7051614` Helm check script fix.
+- **v1.0.4 (cleanup wave, pending clean download verify):** the GUI routes, §8 hardening CI,
+  toolchain/SBOM provenance, and arm64 qemu PASS are implemented; the parent
+  packages/signs/tags/publishes v1.0.4 after the final gates. Release commit/tag:
+  `<parent to fill>` (the manifest records the docs-only release-state commit;
+  the clean download verify/URL are filled after publishing).
 
 ### Post-publication clean download verify
 
