@@ -162,7 +162,7 @@ Phase 2 details and caveats live in [docs/PHASE2_TWO_NODE.md](docs/PHASE2_TWO_NO
 ## Post-v1.0.2 fixes and v1.0.3 candidate
 
 `v1.0.2` (commit `816f71f`) is the published release. Everything after it,
-including `6e57194` and the final docs commit, is the **v1.0.3 candidate, not released**. The post-v1.0.2
+including `6e57194` and the Helm check script version fix, is the **v1.0.3 candidate, not released**. The post-v1.0.2
 fixes recorded in the tree:
 
 - **Gateway SSE buffering** — `statusRecorder.Flush()` now delegates to the

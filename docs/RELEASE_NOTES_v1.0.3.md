@@ -5,8 +5,8 @@ Date: 2026-12-29 (PST)
 **Status: CANDIDATE — not signed, not tagged, not published.** The published
 release remains **v1.0.2** (commit `816f71f`, bundle `release/1.0.2-signed`,
 GitHub release). This draft covers the post-v1.0.2 commits on `main`, including
-`6e57194` (code/hardening/chart/docs) and this final docs commit (the clean
-v1.0.3 commit) and the Helm Gateway coverage fix
+`6e57194` (code/hardening/chart/docs) and this commit (the clean
+v1.0.3 commit, including the Helm check script version fix) and the Helm Gateway coverage fix
 `d38e21d` (PR #6), which merged after v1.0.2. Do not treat this file or
 `VERSION=1.0.3` as a release.
 

@@ -150,7 +150,7 @@ harness scope limitation, not a test failure.
 - [x] Decide scope for sharded execution: planning-only; tensor-split execution is post-v1.0, and PRODUCT_SCOPE/README say so.
 - [x] v1.0.2 clean commit, `make package`, `make security` on final artifacts, `make cleanroom`, sign/verify/tag/publish (manifest `dirty_tree: false`)
 - [x] Post-v1.0.2 fixes (`6e57194`) verified: Gateway SSE Flush/incremental streaming regression; SDK harness preflight/version assertion; license content-aware exemption/self-test; GUI live 33/33 + fallback 9/9; CI Helm v3.16.3/setup-go/permissions; docs alignment
-- [ ] Helm fix `d38e21d` clean package/sign/tag/publish for v1.0.3 (clean commit `6e57194` + final docs commit; clean `make package`/`package-check`/`docker-smoke`/`gateway-smoke`/`cleanroom` and `make fl-beta-full` re-running; v1.0.3 not released)
+- [ ] Helm fix `d38e21d` clean package/sign/tag/publish for v1.0.3 (clean commit HEAD at packaging, includes the Helm check script version fix; code/hardening/chart/docs in `6e57194`; clean `make package`/`package-check`/`docker-smoke`/`gateway-smoke`/`cleanroom` and `make fl-beta-full` re-running; v1.0.3 not released)
 - [x] Update README/phase tables/WBS with v1.0.2 counts and v1.0.3 candidate state; FL full real gate rerun 6/6 (445 PASS lines)
 
 ---
