@@ -17,6 +17,9 @@
 #                          [--key FILE] [--cert FILE] [--force] [--keep]
 #   scripts/sign_release.sh --verify-only DIR
 #
+# VERSION defaults to the VERSION file in --artifacts (or the repo root);
+# set VERSION explicitly to override.
+#
 # Outputs (public only; no private key):
 #   SHA256SUMS, SHA256SUMS.sig, manifest.json, manifest.json.sig,
 #   signing.crt, plus the signed artifacts.
@@ -30,6 +33,10 @@ CERT_FILE=""
 VERIFY_ONLY=""
 FORCE=0
 KEEP=0
+VERSION_WAS_SET=0
+if [[ -n "${VERSION:-}" ]]; then
+  VERSION_WAS_SET=1
+fi
 VERSION="${VERSION:-0.1.0}"
 COMMIT="${COMMIT:-}"
 
@@ -52,6 +59,21 @@ while [[ $# -gt 0 ]]; do
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
+
+# Default the manifest version to the release being signed, not a hardcoded
+# value: prefer --artifacts/VERSION, then the repo VERSION file.
+if [[ "$VERSION_WAS_SET" == "0" ]]; then
+  for version_file in "$ARTIFACTS_DIR/VERSION" \
+      "$(cd "$(dirname "$0")/.." && pwd)/VERSION"; do
+    if [[ -f "$version_file" ]]; then
+      candidate="$(tr -d '[:space:]' < "$version_file")"
+      if [[ -n "$candidate" ]]; then
+        VERSION="$candidate"
+        break
+      fi
+    fi
+  done
+fi
 
 if [[ -z "$COMMIT" ]]; then
   COMMIT="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
