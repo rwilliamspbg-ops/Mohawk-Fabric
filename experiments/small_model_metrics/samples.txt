@@ -1,0 +1,40 @@
+Small causal-LM experiment -- samples
+==============================================================================
+model: 4L d_model=192 heads=4 params=1,816,896 | seq=128 | vocab=65
+centralized val: loss 1.4729 nats/token, ppl 4.36, bpb 2.1249
+decoding: temperature 0.8, top-k 40, one sample per prompt (seeded)
+
+--- sample 1 | prompt 'ROMEO:' | seed 42 ---
+ROMEO:
+Is look you to you more course.
+
+SAMPSON:
+I'll kill be a thee that to come of your man.
+
+GLOUCESTER:
+This Tis's
+Let is the procle's and well leave, a more harm;
+In the hath mids forth thy chopess, bu
+
+--- sample 2 | prompt 'First Citizen:' | seed 43 ---
+First Citizen: what is the lost hands left before
+Merjury'd us thou there doliver the disgueshers,
+But, damning too the petty sad in this stres?
+
+BRUTUS:
+What thou dest
+Which is mad thunds you sets herefore, sorrow
+
+--- sample 3 | prompt 'All:' | seed 44 ---
+All:
+The right-tongeth of shall be stood contructe's his deadam;
+And conture it do and bany him the noble lute:
+And no open hurters' subjects and gentlemble neither.
+
+GREMIO:
+Gentlemio's stamber the isemb
+
+--- FedAvg simulation (toy, standalone) ---
+clients=2 rounds=6 local_epochs=1 updates=1476
+val loss 1.5851 nats/token, ppl 4.88, bpb 2.2868
+Not a product FL deployment or quality claim.

@@ -1,0 +1,125 @@
+{
+  "schema": "small-model-metrics/1",
+  "experiment": "standalone-tiny-causal-lm",
+  "status": "completed",
+  "is_product_claim": false,
+  "is_federated_deployment": false,
+  "disclaimer": "Standalone single-machine experiment for metrics/teaching only. Not a product claim, not a federated-learning deployment, not a Mohawk Fabric quality or security benchmark.",
+  "generated_at_utc": "2026-12-29T21:36:33Z",
+  "elapsed_seconds": 713.6,
+  "hardware": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "machine": "AMD64",
+    "python": "3.14.8",
+    "cpu_count_logical": 16,
+    "torch_threads": 12,
+    "torch": "2.14.1+cpu",
+    "cuda_available": false,
+    "ram_total_gb": 25.4
+  },
+  "environment": {
+    "torch": "2.14.1+cpu",
+    "threads": 12,
+    "device": "cpu"
+  },
+  "dataset": {
+    "name": "Tiny Shakespeare (char-rnn)",
+    "url": "https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt",
+    "local_path": "C:\\Users\\rwill\\AppData\\Local\\Temp\\mohawk-review\\small-model-metrics\\experiments\\small_model_metrics\\data\\tinyshakespeare.txt",
+    "bytes": 1115394,
+    "sha256": "86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed",
+    "checksum_verified": true,
+    "characters": 1115394,
+    "vocab_size": 65,
+    "seq_len": 128,
+    "train_windows": 7843,
+    "val_windows": 871,
+    "val_fraction": 0.1,
+    "seed": 42
+  },
+  "model": {
+    "type": "decoder-only Transformer (nn.TransformerEncoder, causal mask, tied embeddings)",
+    "n_layers": 4,
+    "d_model": 192,
+    "n_heads": 4,
+    "ffn_dim": 768,
+    "max_len": 128,
+    "dropout": 0.0,
+    "params": 1816896
+  },
+  "training": {
+    "optimizer": "AdamW",
+    "lr": 0.001,
+    "weight_decay": 0.01,
+    "batch_size": 32,
+    "epochs": 6,
+    "grad_clip": 1.0,
+    "centralized_optimizer_updates": 1476,
+    "time_budget_seconds": 1500.0,
+    "time_budget_truncated": false
+  },
+  "metrics": {
+    "centralized": {
+      "train": {
+        "nats_per_token": 1.4028753767538842,
+        "bits_per_byte": 2.023921349028065,
+        "perplexity": 4.066876974414498,
+        "tokens": 1003904,
+        "bytes": 1003904
+      },
+      "val": {
+        "nats_per_token": 1.472886927365983,
+        "bits_per_byte": 2.1249266659010866,
+        "perplexity": 4.361809208489193,
+        "tokens": 111488,
+        "bytes": 111488
+      },
+      "val_loss_vs_train_gap_nats": 0.07001155061209885
+    }
+  },
+  "fedavg": {
+    "label": "standalone 2-client FedAvg simulation (toy, single machine)",
+    "clients": 2,
+    "rounds": 6,
+    "local_epochs_per_round": 1,
+    "client_split": "disjoint random split of centralized train windows",
+    "aggregation": "uniform mean of client state dicts (FedSGD-style averaging)",
+    "centralized_optimizer_updates": 1476,
+    "fedavg_optimizer_updates": 1476,
+    "val": {
+      "nats_per_token": 1.5850841466649666,
+      "bits_per_byte": 2.2867930377852614,
+      "perplexity": 4.879701971884423,
+      "tokens": 111488,
+      "bytes": 111488
+    },
+    "train": {
+      "nats_per_token": 1.5470955150248702,
+      "bits_per_byte": 2.2319870273079374,
+      "perplexity": 4.697805642067164,
+      "tokens": 1003904,
+      "bytes": 1003904
+    },
+    "note": "Toy simulation: one process, two in-memory models, plain weight averaging. Not a product FL deployment and not a claim about Mohawk Fabric quality, security, or real-client behavior."
+  },
+  "samples": [
+    {
+      "prompt": "ROMEO:",
+      "generation": "ROMEO:\nIs look you to you more course.\n\nSAMPSON:\nI'll kill be a thee that to come of your man.\n\nGLOUCESTER:\nThis Tis's\nLet is the procle's and well leave, a more harm;\nIn the hath mids forth thy chopess, bu",
+      "seed": 42
+    },
+    {
+      "prompt": "First Citizen:",
+      "generation": "First Citizen: what is the lost hands left before\nMerjury'd us thou there doliver the disgueshers,\nBut, damning too the petty sad in this stres?\n\nBRUTUS:\nWhat thou dest\nWhich is mad thunds you sets herefore, sorrow",
+      "seed": 43
+    },
+    {
+      "prompt": "All:",
+      "generation": "All:\nThe right-tongeth of shall be stood contructe's his deadam;\nAnd conture it do and bany him the noble lute:\nAnd no open hurters' subjects and gentlemble neither.\n\nGREMIO:\nGentlemio's stamber the isemb",
+      "seed": 44
+    }
+  ],
+  "reproduce": {
+    "command": "python3 experiments/small_model_metrics/train_small_lm.py --epochs 6 --data C:\\Users\\rwill\\AppData\\Local\\Temp\\mohawk-review\\small-model-metrics\\experiments\\small_model_metrics\\data\\tinyshakespeare.txt"
+  }
+}

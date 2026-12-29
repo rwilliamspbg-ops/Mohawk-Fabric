@@ -1,0 +1,31 @@
+==============================================================================
+standalone tiny causal-LM experiment (not product FL / not a quality claim)
+==============================================================================
+[env] {"platform": "Windows-11-10.0.26300-SP0", "machine": "AMD64", "python": "3.14.8", "cpu_count_logical": 16, "torch_threads": 12, "torch": "2.14.1+cpu", "cuda_available": false, "ram_total_gb": 25.4}
+[data] tinyshakespeare.txt: 1,115,394 chars, vocab 65, 1,115,394 bytes, verified=True
+[data] windows: 8,714 total | train 7,843 | val 871
+[model] 4 layers d_model=192 heads=4 ffn=768 seq=128 params=1,816,896
+[train] centralized: 6 epochs, batch 32, lr 0.001
+  [centralized] epoch 1/6 train_nats/token 2.4620
+  [centralized] epoch 2/6 train_nats/token 1.9184
+  [centralized] epoch 3/6 train_nats/token 1.6772
+  [centralized] epoch 4/6 train_nats/token 1.5609
+  [centralized] epoch 5/6 train_nats/token 1.4908
+  [centralized] epoch 6/6 train_nats/token 1.4399
+[centralized] train_nats/token 1.4029 | val_nats/token 1.4729 | val_ppl 4.36 | val_bpb 2.1249
+
+[fedavg] 2 clients, 6 rounds x 1 local epoch(s), row-split train data
+  client 0: 3,922 windows
+  client 1: 3,921 windows
+  round 1/6 val_nats/token 2.4179 ppl 11.22 bpb 3.4882
+  round 2/6 val_nats/token 2.0894 ppl 8.08 bpb 3.0144
+  round 3/6 val_nats/token 1.8805 ppl 6.56 bpb 2.7130
+  round 4/6 val_nats/token 1.7371 ppl 5.68 bpb 2.5062
+  round 5/6 val_nats/token 1.6470 ppl 5.19 bpb 2.3761
+  round 6/6 val_nats/token 1.5851 ppl 4.88 bpb 2.2868
+[fedavg] final val_nats/token 1.5851 | val_ppl 4.88 | val_bpb 2.2868
+
+[out] wrote C:\Users\rwill\AppData\Local\Temp\mohawk-review\small-model-metrics\experiments\small_model_metrics\results.json
+[out] wrote C:\Users\rwill\AppData\Local\Temp\mohawk-review\small-model-metrics\experiments\small_model_metrics\samples.txt
+[done] 713.6s elapsed
+EXIT=0
