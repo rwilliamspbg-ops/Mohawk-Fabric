@@ -188,4 +188,4 @@ python3 experiments/small_model_metrics/train_small_lm.py \
   --epochs 6 --threads 12 --time-budget 1500 --log-every 1
 ```
 
-- PR: see the pull request for this branch (URL recorded in the PR/README after opening).
+- PR: #19 — https://github.com/rwilliamspbg-ops/Mohawk-Fabric/pull/19
