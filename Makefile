@@ -209,3 +209,16 @@ test-gui:
 # mock worker: health/version, auth, registration, /v1/models, chat completion.
 gateway-smoke:
 	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; 	version=$$(cat VERSION); arch=$$(go env GOARCH); 	python3 deploy/package.py build --version "$$version" --out "$$tmp" --targets "$$arch" >/dev/null; 	tar -xzf "$$tmp/$$version/mohawk-control-plane_$${version}_linux_$${arch}.tar.gz" -C "$$tmp"; 	python3 deploy/gateway_smoke.py --bin-dir "$$tmp/bin" --expect-version "$$version"
+
+# Real-inference E2E through the Gateway. Requires an OpenAI-compatible
+# upstream (default Ollama on 127.0.0.1:11434) with a model; the Gateway,
+# control plane, and bridge adapter are all real. Not part of the default
+# verify matrix: it needs a model and a few seconds of CPU inference.
+gateway-e2e-real:
+	@GATEWAY_E2E_REAL_WORKER=1 bash scripts/gateway_e2e.sh
+
+# mTLS end-to-end gate: both listeners require client certificates, the
+# Gateway's control-plane link is mTLS, and a TLS-without-CA config refuses to
+# start. Requires openssl/curl and builds the Go binaries.
+test-mtls-e2e:
+	@bash scripts/test_mtls_e2e.sh

@@ -8,6 +8,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"mohawk-fabric/control-plane/internal/gateway"
+	"mohawk-fabric/control-plane/internal/tlscfg"
 )
 
 const defaultAddr = "127.0.0.1:8000"
@@ -36,6 +38,8 @@ type config struct {
 	federationToken string
 	workerToken     string
 	requestTimeout  time.Duration
+	tlsConfig       *tls.Config
+	controlPlaneTLS *tls.Config
 }
 
 func loadConfig() (config, error) {
@@ -75,6 +79,14 @@ func loadConfig() (config, error) {
 		return cfg, errors.New("GATEWAY_REQUEST_TIMEOUT_MS must be a positive integer")
 	}
 	cfg.requestTimeout = time.Duration(timeoutMS) * time.Millisecond
+	cfg.tlsConfig, err = tlscfg.Server("GATEWAY")
+	if err != nil {
+		return cfg, err
+	}
+	cfg.controlPlaneTLS, err = tlscfg.Client("GATEWAY_CONTROL_PLANE", cfg.controlPlaneURL)
+	if err != nil {
+		return cfg, err
+	}
 	return cfg, nil
 }
 
@@ -101,6 +113,7 @@ func run() error {
 		FederationToken: cfg.federationToken,
 		WorkerToken:     cfg.workerToken,
 		RequestTimeout:  cfg.requestTimeout,
+		ControlPlaneTLS: cfg.controlPlaneTLS,
 		Logger:          log.New(os.Stderr, "", log.LstdFlags),
 	})
 	if err != nil {
@@ -115,15 +128,21 @@ func run() error {
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      120 * time.Second,
 		IdleTimeout:       90 * time.Second,
+		TLSConfig:         cfg.tlsConfig,
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	fmt.Printf("listening on %s\n", cfg.addr)
+	listen := httpServer.ListenAndServe
+	if cfg.tlsConfig != nil {
+		// Certificates live in TLSConfig; empty cert/key filenames are correct.
+		listen = func() error { return httpServer.ListenAndServeTLS("", "") }
+	}
+	fmt.Printf("listening on %s (TLS/mTLS: %v)\n", cfg.addr, cfg.tlsConfig != nil)
 	serveErr := make(chan error, 1)
 	go func() {
-		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := listen(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- err
 			return
 		}

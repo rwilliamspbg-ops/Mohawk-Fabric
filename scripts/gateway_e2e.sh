@@ -8,11 +8,14 @@
 # the control plane federation-disabled status. This is NOT a claim that real
 # inference ran.
 #
-# Optional real worker: GATEWAY_E2E_WORKER_URL is currently accepted but the
-# built-in stub assertions are authoritative; the script exits 0 with SKIPPED
-# so a skipped run is never mistaken for a pass. A real worker must implement
-# the bridge /v1/inference endpoint; plain llama-server is not a drop-in.
-# Exit codes: 0 = pass or explicitly skipped (no real engine), 1 = failure.
+# Real inference mode: set GATEWAY_E2E_REAL_WORKER=1 to start
+# scripts/real_worker.py (a thin translator to an OpenAI-compatible upstream,
+# default Ollama) and assert that the Gateway returns actual model output
+# (default expectation: the answer "Paris" for a capital-of-France prompt).
+# GATEWAY_E2E_WORKER_URL points at an already-running bridge-compatible worker
+# instead; the fail-closed phase is then SKIPPED because this script does not
+# own that worker. A skipped phase is printed as SKIP and never counted as PASS.
+# Exit codes: 0 = all owned phases passed (skips reported separately), 1 = failure.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -43,7 +46,11 @@ cleanup() {
   for pid in "$WORKER_PID" "$GW_PID" "$CP_PID"; do
     [ -n "${pid:-}" ] && kill "$pid" 2>/dev/null || true
   done
-  rm -rf "$TMP"
+  if [ "${KEEP_E2E_LOGS:-0}" = "1" ]; then
+    echo "== logs kept in $TMP =="
+  else
+    rm -rf "$TMP"
+  fi
 }
 trap cleanup EXIT
 
@@ -53,6 +60,11 @@ wait_for() {
     if curl -sf "$url" >/dev/null 2>&1; then return 0; fi
     if ! kill -0 "$pid" 2>/dev/null; then
       echo "error: $name exited early" >&2
+      case "$name" in
+        "control plane") echo "--- control plane log ---" >&2; tail -30 "$TMP/cp.log" >&2 ;;
+        "gateway") echo "--- gateway log ---" >&2; tail -30 "$TMP/gw.log" >&2 ;;
+        *) echo "--- worker log ---" >&2; tail -30 "$TMP/worker.log" >&2 ;;
+      esac
       exit 1
     fi
     sleep 0.1
@@ -61,19 +73,58 @@ wait_for() {
   exit 1
 }
 
-if [ -n "${GATEWAY_E2E_WORKER_URL:-}" ]; then
-  echo "SKIPPED: GATEWAY_E2E_WORKER_URL is set but this script's built-in e2e uses the deterministic stub."
-  echo "Point it at a worker implementing the bridge /v1/inference contract for a real-worker run; the stub e2e and 'make test-gateway' remain authoritative here."
-  exit 0
-fi
-
 echo "== starting control plane (federation disabled) =="
 CONTROL_PLANE_ADDR="127.0.0.1:$CP_PORT" \
   "$BIN/mohawk-control-plane" >"$TMP/cp.log" 2>&1 &
 CP_PID=$!
 wait_for "http://127.0.0.1:$CP_PORT/health" "$CP_PID" "control plane"
 
-echo "== starting deterministic stub inference worker =="
+if [ -n "${GATEWAY_E2E_WORKER_URL:-}" ]; then
+  WORKER_URL="$GATEWAY_E2E_WORKER_URL"
+  REAL=0
+  echo "== using external bridge worker: $WORKER_URL (fail-closed phase skipped; not managed by this script) =="
+elif [ "${GATEWAY_E2E_REAL_WORKER:-0}" = "1" ]; then
+  WORKER_URL="http://127.0.0.1:$WORKER_PORT"
+  REAL=1
+  MODEL_ID="${GATEWAY_E2E_MODEL_ID:-${GATEWAY_E2E_MODEL:-qwen2.5-coder:3b}}"
+  GATEWAY_E2E_REQUEST_TIMEOUT_MS="${GATEWAY_E2E_REQUEST_TIMEOUT_MS:-120000}"
+  MODEL_LAYERS="${GATEWAY_E2E_MODEL_LAYERS:-40}"
+  MODEL_BYTES="${GATEWAY_E2E_MODEL_BYTES:-2000000000}"
+  echo "== starting real inference bridge worker (upstream ${GATEWAY_E2E_UPSTREAM:-http://127.0.0.1:11434}, model ${MODEL_ID}) =="
+  python3 "$ROOT/scripts/real_worker.py" \
+    --port "$WORKER_PORT" \
+    --upstream "${GATEWAY_E2E_UPSTREAM:-http://127.0.0.1:11434}" \
+    --model "${GATEWAY_E2E_MODEL:-qwen2.5-coder:3b}" >"$TMP/worker.log" 2>&1 &
+  WORKER_PID=$!
+  wait_for "http://127.0.0.1:$WORKER_PORT/health" "$WORKER_PID" "real bridge worker"
+  # Warm the model so the first measured request is not a cold model-load stall.
+  GATEWAY_E2E_WARMUP_MAX_TOKENS="${GATEWAY_E2E_WARMUP_MAX_TOKENS:-8}" \
+    python3 - "$WORKER_URL" <<'PY'
+import json, sys, urllib.request
+url = sys.argv[1].rstrip("/") + "/v1/inference"
+body = json.dumps({
+    "schema": "mohawk.inference_job",
+    "job_id": "warmup",
+    "plan_id": "warmup",
+    "model_digest": "warmup",
+    "created_at": "2026-12-29T00:00:00Z",
+    "messages": [{"role": "user", "content": "warmup"}],
+    "max_tokens": int(__import__("os").environ.get("GATEWAY_E2E_WARMUP_MAX_TOKENS", "8")),
+    "stream": False,
+    "timeout_ms": 120000,
+    "priority": 0,
+}).encode()
+req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+with urllib.request.urlopen(req, timeout=180) as response:
+    response.read()
+PY
+else
+  REAL=0
+  MODEL_ID="m1"
+  MODEL_LAYERS=8
+  MODEL_BYTES=100000
+  WORKER_URL="http://127.0.0.1:$WORKER_PORT"
+  echo "== starting deterministic stub inference worker (plumbing only; no real inference) =="
   cat >"$TMP/worker.py" <<'PY'
 import argparse
 import json
@@ -135,17 +186,22 @@ class Handler(BaseHTTPRequestHandler):
 
 ThreadingHTTPServer(("127.0.0.1", int(__import__("sys").argv[1])), Handler).serve_forever()
 PY
-  python3 "$TMP/worker.py" "$WORKER_PORT" >"$TMP/worker.log" 2>&1 &
-  WORKER_PID=$!
-  wait_for "http://127.0.0.1:$WORKER_PORT/health" "$WORKER_PID" "stub worker"
+  if [ "$REAL" = "0" ]; then
+    python3 "$TMP/worker.py" "$WORKER_PORT" >"$TMP/worker.log" 2>&1 &
+    WORKER_PID=$!
+    wait_for "http://127.0.0.1:$WORKER_PORT/health" "$WORKER_PID" "stub worker"
+  fi
+fi
 
 echo "== starting Gateway =="
-DIGEST="$(printf 'm1' | sha256sum | cut -d' ' -f1)"
+# The registry digest is an operator-declared identity (the Gateway does not
+# verify it against weights); hash the model id so each registration is stable.
+DIGEST="$(printf '%s' "$MODEL_ID" | sha256sum | cut -d' ' -f1)"
 cat >"$TMP/nodes.json" <<JSON
-[{"schema":"mohawk.node_manifest","node_id":"w1","created_at":"2026-12-28T00:00:00Z","url":"http://127.0.0.1:$WORKER_PORT","capabilities":{"os":"linux","arch":"amd64","cpu_cores":4,"ram_bytes":8000000000,"transports":["ggml-rpc"],"max_model_bytes":1000000,"max_layers":8}}]
+[{"schema":"mohawk.node_manifest","node_id":"w1","created_at":"2026-12-28T00:00:00Z","url":"$WORKER_URL","capabilities":{"os":"linux","arch":"amd64","cpu_cores":4,"ram_bytes":8000000000,"transports":["ggml-rpc"],"max_model_bytes":$((MODEL_BYTES + 1)),"max_layers":$((MODEL_LAYERS + 8))}}]
 JSON
 cat >"$TMP/models.json" <<JSON
-[{"model_id":"m1","model_digest":"sha256:$DIGEST","total_layers":8,"weight_bytes":100000}]
+[{"model_id":"$MODEL_ID","model_digest":"sha256:$DIGEST","total_layers":$MODEL_LAYERS,"weight_bytes":$MODEL_BYTES}]
 JSON
 
 GATEWAY_ADDR="127.0.0.1:$GW_PORT" \
@@ -156,21 +212,23 @@ GATEWAY_MODELS_FILE="$TMP/models.json" \
 GATEWAY_AUDIT_LOG="$TMP/audit.jsonl" \
 GATEWAY_CONTROL_PLANE_URL="http://127.0.0.1:$CP_PORT" \
 GATEWAY_HEALTH_INTERVAL_MS=500 \
+GATEWAY_REQUEST_TIMEOUT_MS="${GATEWAY_E2E_REQUEST_TIMEOUT_MS:-30000}" \
   "$BIN/mohawk-gateway" >"$TMP/gw.log" 2>&1 &
 GW_PID=$!
 wait_for "http://127.0.0.1:$GW_PORT/ready" "$GW_PID" "gateway"
 
 echo "== assertions (worker healthy) =="
-python3 - "$GW_PORT" "$API_KEY" "$ADMIN_KEY" "$TMP" <<'PY'
+python3 - "$GW_PORT" "$API_KEY" "$ADMIN_KEY" "$TMP" "$REAL" "$MODEL_ID" "${GATEWAY_E2E_EXPECT_TEXT:-paris}" <<'PY'
 import json
 import sys
 import urllib.error
 import urllib.request
 
-port, api_key, admin_key, tmp = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+port, api_key, admin_key, tmp, real, model_id, expected = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], sys.argv[7]
 base = f"http://127.0.0.1:{port}"
+real = real == "1"
 
-def request(method, path, body=None, api_key=None, admin_key=None):
+def request(method, path, body=None, api_key=None, admin_key=None, timeout=120):
     data = None if body is None else json.dumps(body).encode()
     headers = {}
     if data is not None:
@@ -181,10 +239,17 @@ def request(method, path, body=None, api_key=None, admin_key=None):
         headers["X-Admin-Key"] = admin_key
     req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=5) as response:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
             return response.status, response.read().decode(), dict(response.headers)
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read().decode(), dict(exc.headers)
+    except Exception as exc:
+        print(f"--- request failed: {method} {path}: {exc}")
+        print("--- gateway log ---")
+        print(open(tmp + "/gw.log").read()[-4000:])
+        print("--- worker log ---")
+        print(open(tmp + "/worker.log").read()[-4000:])
+        raise
 
 def check(condition, message):
     if not condition:
@@ -199,28 +264,41 @@ status, body, _ = request("POST", "/v1/chat/completions", {"model": "m1", "messa
 check(status == 401, f"wrong key status {status}, want 401")
 
 # OpenAI shape
-status, body, _ = request("POST", "/v1/chat/completions", {"model": "m1", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 16}, api_key=api_key)
+try:
+    status, body, _ = request("POST", "/v1/chat/completions", {"model": model_id, "messages": [{"role": "user", "content": "Reply with exactly one sentence: what is the capital of France?"}], "max_tokens": 32}, api_key=api_key)
+except Exception:
+    print("--- gateway log ---")
+    print(open(tmp + "/gw.log").read()[-4000:])
+    print("--- worker log ---")
+    print(open(tmp + "/worker.log").read()[-4000:])
+    raise
 check(status == 200, f"chat status {status}: {body}")
 payload = json.loads(body)
 check(payload["object"] == "chat.completion", "response object != chat.completion")
 check(len(payload["choices"]) == 1 and payload["choices"][0]["message"]["role"] == "assistant", "missing assistant choice")
 check("content" in payload["choices"][0]["message"], "missing assistant content")
 check("usage" in payload, "missing usage")
-check(payload["model"] == "m1", "response model mismatch")
+check(payload["model"] == model_id, "response model mismatch")
+if real:
+    check(expected.lower() in payload["choices"][0]["message"]["content"].lower(), "non-stream missing real model output")
 
 # Streaming: [DONE] and assistant content
 status, body, headers = request("POST", "/v1/chat/completions",
-    {"model": "m1", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 16, "stream": True}, api_key=api_key)
+    {"model": model_id, "messages": [{"role": "user", "content": "Reply with exactly one sentence: what is the capital of France?"}], "max_tokens": 32, "stream": True}, api_key=api_key)
 check(status == 200, f"stream status {status}")
 check("text/event-stream" in headers.get("Content-Type", ""), "stream is not SSE")
 check("data: [DONE]" in body, "stream missing [DONE]")
-check("stub" in body, "stream missing worker content")
+if real:
+    check(expected.lower() in body.lower(), f"stream missing real model output containing {expected!r}")
+    check("stub response" not in body.lower(), "stream returned stub content in real mode")
+else:
+    check("stub" in body, "stream missing worker content")
 
 # Models endpoint
 status, body, _ = request("GET", "/v1/models", api_key=api_key)
 check(status == 200, f"/v1/models status {status}")
 models = json.loads(body)["data"]
-check(any(m["id"] == "m1" for m in models), "m1 missing from /v1/models")
+check(any(m["id"] == model_id for m in models), f"{model_id} missing from /v1/models")
 
 # Operator endpoints require admin
 status, body, _ = request("GET", "/api/nodes", api_key=api_key)
@@ -251,24 +329,33 @@ federation = json.loads(body)
 check(federation.get("enabled") is False, "expected federation disabled when no coordinator is configured")
 
 print("PASS: gateway e2e plumbing (auth, routing, OpenAI shape, streaming, audit, metrics, federation status)")
-print("NOTE: the inference worker is a deterministic stub, not a real model; no real inference is claimed.")
+if real:
+    print(f"PASS: real inference through Gateway (model={model_id}, expected {expected!r})")
+else:
+    print("NOTE: the inference worker is a deterministic stub, not a real model; no real inference is claimed.")
 PY
 
-echo "== stopping the stub worker and asserting fail-closed behavior =="
-pkill -f "$TMP/worker.py" 2>/dev/null || true
+if [ -n "${WORKER_PID:-}" ]; then
+  echo "== stopping the worker and asserting fail-closed behavior =="
+  kill "$WORKER_PID" 2>/dev/null || true
+else
+  echo "SKIP: fail-closed phase (external worker not managed by this script)"
+  echo "== PASS (fail-closed phase skipped; see header) ="
+  exit 0
+fi
 for _ in $(seq 1 100); do
   code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$GW_PORT/ready" || true)"
   [ "$code" = "503" ] && break
   sleep 0.1
 done
 
-python3 - "$GW_PORT" "$API_KEY" <<'PY'
+python3 - "$GW_PORT" "$API_KEY" "$REAL" "$MODEL_ID" <<'PY'
 import json
 import sys
 import urllib.error
 import urllib.request
 
-port, api_key = sys.argv[1], sys.argv[2]
+port, api_key, real, model_id = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 base = f"http://127.0.0.1:{port}"
 
 def request(method, path, body=None, api_key=None):
@@ -282,9 +369,16 @@ def request(method, path, body=None, api_key=None):
             return response.status, response.read().decode(), dict(response.headers)
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read().decode(), dict(exc.headers)
+    except Exception as exc:
+        print(f"--- request failed: {method} {path}: {exc}")
+        print("--- gateway log ---")
+        print(open(tmp + "/gw.log").read()[-4000:])
+        print("--- worker log ---")
+        print(open(tmp + "/worker.log").read()[-4000:])
+        raise
 
 status, body, headers = request("POST", "/v1/chat/completions",
-    {"model": "m1", "messages": [{"role": "user", "content": "hi"}], "max_tokens": 8}, api_key=api_key)
+    {"model": model_id, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 8}, api_key=api_key)
 assert status in (502, 503), f"worker loss status {status}, want 502/503: {body}"
 assert "worker_unavailable" in body or "upstream_error" in body or "model_not_placeable" in body, f"unexpected error body: {body}"
 assert headers.get("Retry-After") == "2", "5xx should include Retry-After: 2"

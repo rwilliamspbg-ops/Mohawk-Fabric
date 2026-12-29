@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -151,7 +152,7 @@ func NewServer(cfg Config) (*Server, error) {
 		audit:   audit,
 		metrics: NewMetrics(),
 		workers: NewWorkerClient(cfg.RequestTimeout, cfg.WorkerToken),
-		client:  &http.Client{Timeout: 5 * time.Second},
+		client:  newControlPlaneClient(cfg.ControlPlaneTLS),
 		logger:  logger,
 	}
 	if err := s.loadNodes(cfg.NodesFile); err != nil {
@@ -175,6 +176,22 @@ func (s *Server) Close() error {
 		return s.audit.file.Close()
 	}
 	return nil
+}
+
+// newControlPlaneClient returns the client used for control-plane proxies. When
+// a TLS config is configured (https control plane with mTLS), it uses a private
+// transport; otherwise it uses the default HTTP client.
+func newControlPlaneClient(tlsConfig *tls.Config) *http.Client {
+	if tlsConfig == nil {
+		return &http.Client{Timeout: 5 * time.Second}
+	}
+	return &http.Client{
+		Timeout: 5 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig: tlsConfig,
+			Proxy:           http.ProxyFromEnvironment,
+		},
+	}
 }
 
 func (s *Server) loadNodes(path string) error {

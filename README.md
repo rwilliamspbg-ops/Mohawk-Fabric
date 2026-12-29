@@ -8,7 +8,7 @@
 
 <p align="center">
   Sovereign Mohawk Proto LLC · Seattle, Washington<br>
-  Ghostlink engine · tensor split · optional AF_XDP datapath · FL Beta
+  Ghostlink engine · tensor-split planning (execution post-v1.0) · optional AF_XDP datapath · FL Beta
 </p>
 
 <p align="center">
@@ -30,22 +30,28 @@
 > orchestration harness remains 14/14, 0 failed, 2 notes. FL Beta is accepted for
 > its Beta scope (tiny/LoRA, 2-3 LAN clients, localhost/token, no WAN/plugin/full-model).
 >
-> **v1.0 candidate (2026-12-28).** The Go control plane (`:8080`) and Gateway
+> **v1.0 candidate (2026-12-29).** The Go control plane (`:8080`) and Gateway
 > (`:8000`) are implemented with API-key auth, routing, audit, metrics, node
 > registry, deterministic placement, and OpenAI-compatible
-> `/v1/chat/completions`; integration tests pass with a fake inference worker
-> (`make test-gateway`). Packaging includes `install.sh`, Docker/Compose, K8s/Helm,
-> release artifacts, and a clean-room check (latest count in
+> `/v1/chat/completions`. `make test-gateway` passes with a fake worker, and
+> `make gateway-e2e-real` passes against a real GGUF model
+> (qwen2.5-coder:3b through an OpenAI-compatible upstream and a thin bridge
+> adapter) for non-stream and streaming requests, plus fail-closed behavior
+> when the worker is lost. Sharded plans are generated and validated, but
+> tensor-split **execution** through the Gateway is post-v1.0 (planning-only).
+> Packaging includes `install.sh`, Docker/Compose, K8s/Helm, release artifacts,
+> and a clean-room check (latest count in
 > [docs/PHASE5_INSTALL.md](docs/PHASE5_INSTALL.md)); SBOM, mTLS hooks, fuzzing,
-> and a signing/verify path are implemented (`make security`). Go/Rust/Python/TS
-> SDKs pass conformance (`make sdk-conformance`, 9/9). See
+> and a signing/verify path are implemented (`make security`). mTLS wiring into
+> the Gateway/control plane and the final clean-tag signed release are the
+> remaining release steps. Go/Rust/Python/TS SDKs pass conformance
+> (`make sdk-conformance`, 9/9). See
 > [docs/V1_0_RELEASE_READINESS.md](docs/V1_0_RELEASE_READINESS.md) for the
 > checklist and remaining risks. These are functional gates, not benchmarks:
-> no real llama.cpp inference was run on this host, and no production WAN,
-> full-model FL, or clean-tag signed-release claim is made yet. A pre-release
-> GitHub release and tag, `v1.0.0-rc.1`, were published 2026-12-28 with a
-> local EC P-256 signature and attached SBOMs (not KMS/HSM); final `v1.0.0` is
-> not tagged or published.
+> no production WAN, full-model FL, or clean-tag signed-release claim is made
+> yet. A pre-release GitHub release and tag, `v1.0.0-rc.1`, were published
+> 2026-12-28 with a local EC P-256 signature and attached SBOMs (not
+> KMS/HSM); final `v1.0.0` is not tagged or published.
 
 ### 60-second walkthrough
 
@@ -78,13 +84,13 @@ claims are not made from tiny loopback runs or warmed builds.
 | Layer | What it is | Status |
 | --- | --- | --- |
 | Core | Apache-2.0 product shell, contract, Go control plane (`:8080`), Rust core/plan model | Implemented; `make verify` green |
-| Gateway | API-key auth, routing, audit, metrics, node registry, deterministic placement, OpenAI-compatible API (`:8000`) | Implemented; integration-tested with a fake worker (`make test-gateway`) |
+| Gateway | API-key auth, routing, audit, metrics, node registry, deterministic placement, OpenAI-compatible API (`:8000`) | Implemented; `make test-gateway` (fake worker) and `make gateway-e2e-real` (real GGUF model via bridge adapter) |
 | Inference engine | Ghostlink (MIT), imported at `f024f9d`; llama.cpp/ggml-rpc runtime | Integrated for Phase 2 harnesses |
 | Workers | External RPC-enabled llama.cpp workers / ggml-rpc | Used by Phase 2 harnesses; not built by this repo |
 | Plugin | AF_XDP datapath, AGPL-3.0, separate repository/process, optional | Separate; not required by core |
 | FL Beta | Full real gate PASS (6/6 scenarios, 233 PASS lines) + 2D orchestration 14/14 | **Accepted (Beta scope)**; remote/mTLS/WAN/plugin/full-model out of scope |
 | Packaging / install | `install.sh`, Docker/Compose, K8s/Helm, release artifacts, clean-room script | Implemented; clean-room 16/0/0 with Gateway; package-check/gateway-smoke/docker-smoke green |
-| Security / supply chain | mTLS hooks, SBOM, fuzz, signing/verify, rotation docs | Implemented; `make security` green; final clean-tag signing pending |
+| Security / supply chain | mTLS package/hooks, SBOM, fuzz, signing/verify, rotation docs | Implemented; `make security` green; mTLS wiring and final clean-tag signing pending |
 | SDKs | Go/Rust/Python/TypeScript thin clients + conformance | Implemented; `make sdk-conformance` 9/9 |
 | GUI | Operator dashboard (`gui/`) | Implemented; `make test-gui` 10/10; see `docs/GUI.md` |
 

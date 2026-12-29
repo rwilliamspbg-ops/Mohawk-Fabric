@@ -434,6 +434,7 @@ Gateway (environment):
 | Variable | Default | Meaning |
 |---|---|---|
 | `GATEWAY_ADDR` | `127.0.0.1:8000` | listen address |
+| `GATEWAY_TLS_CERT`, `GATEWAY_TLS_KEY`, `GATEWAY_CLIENT_CA`, `GATEWAY_MTLS` | (unset = plain HTTP) | mutual TLS: any TLS config requires a client CA and client certificates; malformed/partial TLS is a startup error (fail-closed) |
 | `GATEWAY_API_KEYS` | (none) | comma-separated client keys; `/v1/*` requires at least one |
 | `GATEWAY_ADMIN_KEY` | (none) | operator key; unset = trusted mode (loopback only) |
 | `GATEWAY_NODES_FILE` | (none) | JSON array of `mohawk.node_manifest` objects (plus the Gateway-only `url`) to load at startup |
@@ -447,6 +448,7 @@ Gateway (environment):
 | `GATEWAY_MAX_BODY_BYTES` | `1048576` | request body limit |
 | `GATEWAY_MAX_TOKENS` | `256` | default when `max_tokens` is omitted |
 | `GATEWAY_HEALTH_INTERVAL_MS` | `5000` | worker probe interval |
+| `GATEWAY_CONTROL_PLANE_CLIENT_CA`, `GATEWAY_CONTROL_PLANE_CLIENT_CERT`, `GATEWAY_CONTROL_PLANE_CLIENT_KEY` | (none) | mTLS client material for an https `GATEWAY_CONTROL_PLANE_URL`; all three are required (fail-closed) |
 | `GATEWAY_SHUTDOWN_GRACE_MS` | `10000` | graceful shutdown timeout |
 
 Control plane:
@@ -454,6 +456,7 @@ Control plane:
 | Variable | Default | Meaning |
 |---|---|---|
 | `CONTROL_PLANE_ADDR` | `127.0.0.1:8080` | listen address |
+| `CONTROL_PLANE_TLS_CERT`, `CONTROL_PLANE_TLS_KEY`, `CONTROL_PLANE_CLIENT_CA`, `CONTROL_PLANE_MTLS` | (unset = plain HTTP) | mutual TLS: any TLS config requires a client CA and client certificates; malformed/partial TLS is a startup error (fail-closed) |
 | `FEDERATIOND_ADDR` | (empty) | FL coordinator URL; empty disables federation status |
 | `FL_AUTH_TOKEN` | (empty) | bearer token forwarded to federationd |
 | `PLUGIN_ENABLED` | `false` | plugin status flag only (the plugin is optional) |

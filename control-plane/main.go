@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"mohawk-fabric/control-plane/internal/placement"
+	"mohawk-fabric/control-plane/internal/tlscfg"
 )
 
 const (
@@ -270,6 +271,10 @@ func run() error {
 		logger:          log.New(os.Stderr, "", log.LstdFlags),
 		metrics:         newControlMetrics(),
 	}
+	tlsConfig, err := tlscfg.Server("CONTROL_PLANE")
+	if err != nil {
+		return err
+	}
 	server, err := newServer(cfg)
 	if err != nil {
 		return err
@@ -285,11 +290,17 @@ func run() error {
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
+		TLSConfig:         tlsConfig,
 	}
-	fmt.Printf("listening on %s\n", cfg.addr)
+	listen := httpServer.ListenAndServe
+	if tlsConfig != nil {
+		// Certificates live in TLSConfig; empty cert/key filenames are correct.
+		listen = func() error { return httpServer.ListenAndServeTLS("", "") }
+	}
+	fmt.Printf("listening on %s (TLS/mTLS: %v)\n", cfg.addr, tlsConfig != nil)
 	serveErr := make(chan error, 1)
 	go func() {
-		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := listen(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- err
 			return
 		}
