@@ -88,7 +88,7 @@ RELEASE_DRY_RUN ?= 1
 license-self-test:
 	$(PY) scripts/check_core_licenses.py --self-test
 
-SBOM_VERSION ?= 1.0.0-rc.1
+SBOM_VERSION ?= $(VERSION)
 
 sbom:
 	@mkdir -p $(SBOM_DIR)
@@ -96,6 +96,11 @@ sbom:
 
 sbom-check:
 	$(PY) scripts/sbom.py check --dir $(SBOM_DIR)
+
+sbom-bin-image:
+	@mkdir -p $(SBOM_DIR)
+	$(PY) scripts/sbom.py binary --out $(SBOM_DIR)/binary.cdx.json --version $(VERSION)
+	$(PY) scripts/sbom.py image --image mohawk-fabric-control-plane:$(VERSION) --out $(SBOM_DIR)/image.cdx.json --version $(VERSION)
 
 test-mtls:
 	cd security/mtls && $(GO) test ./...
@@ -123,7 +128,7 @@ security: license-self-test licenses sbom sbom-check test-mtls fuzz mtls-demo si
 # Appended at the end; existing targets are untouched. C owns these paths and
 # does not sign artifacts (Agent D owns signing/SBOM).
 
-.PHONY: package package-check docker-build docker-smoke cleanroom cleanroom-quick
+.PHONY: package package-check docker-build docker-smoke cleanroom cleanroom-quick sbom-bin-image
 
 VERSION ?= $(shell cat VERSION 2>/dev/null || echo 1.0.0)
 PY ?= python3

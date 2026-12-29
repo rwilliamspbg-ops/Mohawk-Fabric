@@ -575,14 +575,16 @@ Helm Gateway coverage fix merged post-v1.0.2 in `d38e21d`.
 - **Toolchain/SBOM depth:** CI (`ci.yml`, `package.yml`) and `.tool-versions`
   pin Go 1.27.2; the host default 1.26.8 still builds via `GOTOOLCHAIN=auto`
   (verified: `go build ./...` succeeds and binaries report go1.27.2). SBOM
-  generation now includes built-binary provenance (`scripts/sbom.py binary`:
+  generation includes built-binary provenance (`scripts/sbom.py binary`:
   SHA-256/512, Go version, build flags, VCS revision) and image SBOMs
   (`scripts/sbom.py image`: pinned syft 1.19.0 inventory of image
-  packages/binaries plus image digest); generation is script-based and not yet
-  wired into a workflow (workflow edits in this wave were limited to toolchain
-  pins). Neither is a vulnerability scan (grype remains Agent-Security's), and
-  the Docker build uses floating `golang:1.27-bookworm` (1.27.5), so in-image
-  binary hashes differ from CI-built 1.27.2 binaries by design.
+  packages/binaries plus image digest). SBOM generation is wired into CI:
+  `package.yml` has a `sbom` job that builds the image with the pinned
+  `golang:1.27.2-bookworm` base, generates the binary/image SBOMs, and runs
+  `make sbom-check`; `ci.yml` runs `make sbom sbom-check` on every PR. The
+  Dockerfile and `deploy/cleanroom.py` both pin `golang:1.27.2-bookworm`
+  (verified: the image build and the SBOM binary report go1.27.2). Neither SBOM
+  is a vulnerability scan (grype remains Agent-Security's).
 - **Real GGUF/FL prerequisites:** the full real FL Beta gate was rerun on
   2026-12-29 after provisioning `/tmp/flvenv312` and the CPU llama.cpp build:
   PASS 6/6 scenarios, 445 PASS lines, 0 failed/notes/unverified

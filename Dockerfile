@@ -12,7 +12,7 @@
 # llama.cpp/ggml-rpc servers (or the demo mock worker); no model weights, no
 # AGPL AF_XDP plugin code, and no author-local paths are baked in.
 
-ARG GO_IMAGE=golang:1.27-bookworm
+ARG GO_IMAGE=golang:1.27.2-bookworm
 ARG RUNTIME_IMAGE=debian:bookworm-slim
 ARG MF_VERSION=1.0.0
 
