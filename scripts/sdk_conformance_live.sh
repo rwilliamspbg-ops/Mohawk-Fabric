@@ -22,6 +22,43 @@ VERSION="$(cat "$ROOT/VERSION")"
 TMP="$(mktemp -d)"
 CP_PID=""; GW_PID=""; WORKER_PID=""
 
+# Refuse to run if any port is already bound: a foreign control plane/gateway/
+# worker would otherwise answer /health and the gate would pass against a
+# service this script did not start.
+port_in_use() {
+  local port="$1"
+  if command -v ss >/dev/null 2>&1; then
+    ss -ltnH "sport = :$port" 2>/dev/null | grep -q .
+  else
+    (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null
+  fi
+}
+
+require_free_port() {
+  local name="$1" port="$2"
+  if port_in_use "$port"; then
+    echo "FAIL: $name port $port is already in use; refusing to test against a foreign service" >&2
+    if command -v ss >/dev/null 2>&1; then
+      ss -ltnp "sport = :$port" 2>/dev/null | sed 's/^/      /' >&2 || true
+    fi
+    echo "      stop the occupant or pick free ports with SDK_LIVE_CP_PORT / SDK_LIVE_GW_PORT / SDK_LIVE_WORKER_PORT." >&2
+    exit 1
+  fi
+}
+
+require_alive() {
+  local name="$1" pid="$2" log="$3"
+  if ! kill -0 "$pid" 2>/dev/null; then
+    echo "FAIL: $name exited during startup (port may be occupied or build is broken)" >&2
+    tail -n 30 "$log" >&2 || true
+    exit 1
+  fi
+}
+
+for pair in "control plane:$CP_PORT" "gateway:$GW_PORT" "mock worker:$WORKER_PORT"; do
+  require_free_port "${pair%%:*}" "${pair##*:}"
+done
+
 cleanup() {
   [ -n "${GW_PID:-}" ] && kill "$GW_PID" 2>/dev/null || true
   [ -n "${CP_PID:-}" ] && kill "$CP_PID" 2>/dev/null || true
@@ -64,6 +101,7 @@ echo "== starting control plane =="
 CONTROL_PLANE_ADDR="127.0.0.1:$CP_PORT" "$TMP/bin/mohawk-control-plane" >"$TMP/cp.log" 2>&1 &
 CP_PID=$!
 wait_for "http://127.0.0.1:$CP_PORT/health" "control plane"
+require_alive "control plane" "$CP_PID" "$TMP/cp.log"
 
 echo "== starting Gateway =="
 GATEWAY_ADDR="127.0.0.1:$GW_PORT" \
@@ -77,6 +115,17 @@ GATEWAY_HEALTH_INTERVAL_MS=500 \
   "$TMP/bin/mohawk-gateway" >"$TMP/gw.log" 2>&1 &
 GW_PID=$!
 wait_for "http://127.0.0.1:$GW_PORT/ready" "Gateway"
+require_alive "Gateway" "$GW_PID" "$TMP/gw.log"
+
+# Assert the gateway we just started serves the packaged version, not a stale or
+# foreign binary (e.g. one left over from a previous build).
+GW_VERSION="$(curl -fsS -m 2 "http://127.0.0.1:$GW_PORT/version" 2>/dev/null \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin).get("version",""))' 2>/dev/null || true)"
+if [ "$GW_VERSION" != "$VERSION" ]; then
+  echo "FAIL: Gateway reports version '${GW_VERSION:-unreadable}', expected $VERSION from VERSION" >&2
+  tail -n 30 "$TMP/gw.log" >&2 || true
+  exit 1
+fi
 
 LIVE_ARGS=(--gateway-url "http://127.0.0.1:$GW_PORT" --api-key "$API_KEY" --model "$MODEL")
 FAILURES=0

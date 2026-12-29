@@ -29,12 +29,21 @@ state in memory and must not be exposed to a network. `demo-key` is not a secret
 ## Start against a live Gateway
 
 The dashboard is same-origin by default: it calls `/health`, `/ready`,
-`/version`, `/metrics`, `/api/*` relative to the page origin. Two supported ways:
+`/version`, `/metrics`, `/api/*` relative to the page origin.
 
-1. **Gateway serves the UI and proxies the API** (preferred). Serve `gui/` at
-   `/` on the Gateway and proxy `/health`, `/ready`, `/version`, `/metrics`, and
-   `/api/*` to the Gateway's own handlers. Open `http://127.0.0.1:8000/`.
-2. **Static UI + proxy** (works before Gateway static routing exists):
+The standalone Gateway does **not** serve static files: its catch-all returns
+`404 {"error":{"code":"not_found","message":"unknown endpoint: /"}}` for `/`,
+`/index.html`, and assets. So the supported live path is a static UI plus a
+proxy in front of the Gateway:
+
+1. **Static UI + proxy** (tested): run `gui/mock_server.py --upstream
+   http://127.0.0.1:8000` (or `make gui-dev GATEWAY_URL=http://127.0.0.1:8000`)
+   and open `http://127.0.0.1:8011/`. The proxy serves the local `gui/` files
+   and forwards `/health`, `/ready`, `/version`, `/metrics`, and `/api/*` to the
+   Gateway, including its 401/404 responses.
+2. **Your own reverse proxy**: serve `gui/` statically and forward
+   `/health`, `/ready`, `/version`, `/metrics`, and `/api/*` to the Gateway
+   (e.g. nginx/Caddy). Same-origin, so no CORS is involved.
 
 ```sh
 make gui-dev GATEWAY_URL=http://127.0.0.1:8000
@@ -86,10 +95,32 @@ Round fields read: `round_id`/`id`, `status`, `strategy`, `base_model`,
 `accepted`/`expected` or `updates_received`/`updates_expected`, `created_at` or
 `started_at`, `updated_at`, `digest`/`artifact_digest`, `error`.
 
-### Known Gateway gap: `/api/jobs` and FL round detail
+### Known Gateway gap: `/api/jobs` and FL round detail (observed)
 
-`docs/API.md` and the current Gateway do **not** define `GET /api/jobs` or a FL
-round-detail endpoint. The dashboard handles that explicitly:
+`docs/API.md` and the current standalone Gateway do **not** define
+`GET /api/jobs` or `GET /api/federation/rounds/latest`. Verified against a real
+Gateway 1.0.2 (mock worker registered, one chat completion so the audit log has
+entries), through the GUI proxy:
+
+```
+GET /api/jobs                      -> 404 {"error":{"code":"not_found","message":"unknown endpoint: /api/jobs",...}}
+GET /api/federation/rounds/latest  -> 404 {"error":{"code":"not_found","message":"unknown endpoint: /api/federation/rounds/latest",...}}
+GET /api/federation/status         -> 200 {"enabled":true,"state":"available","coordinator":"http://127.0.0.1:8081","healthy":true,...}
+                                     # with FEDERATIOND_ADDR set and no round yet; no round object
+GET /api/audit?limit=2             -> 200 {"count":2,"entries":[{... "request_id": ...}]}
+```
+
+With no `FEDERATIOND_ADDR`, `/api/federation/status` is
+`{"enabled":false,"state":"disabled","reason":"FEDERATIOND_ADDR is not set"}`.
+With `GATEWAY_ADMIN_KEY` set, `/api/nodes` and `/api/audit` return 401
+`admin_unauthorized` for an API-key-only request (200 with `X-Admin-Key`); the
+UI does not send `X-Admin-Key`, so strict deployments show the documented 401
+note in the jobs/audit panel and 401 messages on operator panels instead of a
+job stream. `/api/plugin/status` and `/api/federation/status` remain 200 with
+the API key.
+
+The dashboard handles the missing routes explicitly and never invents job/round
+data:
 
 - Jobs: if `/api/jobs` returns 404, it falls back to `/api/audit?limit=10` and
   renames the panel **Recent requests**, with a note explaining the difference.
@@ -97,7 +128,9 @@ round-detail endpoint. The dashboard handles that explicitly:
   `/api/federation/rounds/latest`; if that is 404, the panel shows the
   enabled/state plus "no active round detail is exposed" and guidance.
 
-To remove the fallbacks, add these to the Gateway (API key, no admin key):
+These Gateway routes are not implemented here (out of scope for the GUI); they
+are the follow-up if a first-class job stream/round detail is wanted. To remove
+the fallbacks, add them to the Gateway (API key, no admin key):
 
 ```
 GET /api/jobs
@@ -113,6 +146,40 @@ GET /api/federation/rounds/latest
 send `X-Admin-Key`, so in that deployment the jobs/audit panel will show 401
 until either `/api/jobs` exists or an admin-key field is added.
 
+## Live proxy verification (real Gateway)
+
+`python3 gui/test_live_proxy.py` builds the real control plane, Gateway and
+federationd, starts the mock worker, registers a node/model, serves `gui/` through
+`gui/mock_server.py --upstream <gateway>`, and asserts the live matrix in two
+modes:
+
+* **trusted** (no `GATEWAY_ADMIN_KEY`): `/api/nodes` and `/api/audit` return 200
+  with the API key; `/api/jobs` and `/api/federation/rounds/latest` return 404
+  `not_found` (the Gateway routes do not exist); `/api/federation/status` returns
+  200 enabled/available with no round object, exercising the GUI's round
+  fallback; an unknown `/api/*` route returns 404; a request without a key
+  returns 401.
+* **strict** (`GATEWAY_ADMIN_KEY` set): `/api/nodes` and `/api/audit` return 401
+  `admin_unauthorized` with the API key only, and 200 with API key + `X-Admin-Key`;
+  `/api/jobs` and `/api/federation/rounds/latest` still 404.
+
+It then runs `node gui/test_client_fallback.js --base <proxy> --key <key>`, which
+executes the real `gui/js/api.js` + `gui/js/app.js` in a DOM stub and asserts the
+fallbacks render (or show the strict-mode note) instead of inventing jobs/rounds.
+Last observed: **33/33 checks, exit 0** (trusted + strict, federationd up, no
+round), with `make test-gui` still 10/10 on the mock.
+
+`node gui/test_client_fallback.js` alone (no `--base`) runs the same client
+against live-shaped fixtures.
+
+Note on `make test-gui`: it runs against `gui/mock_server.py`, which implements
+both `/api/jobs` and `/api/federation/rounds/latest` so the dashboard can be
+demoed. The 10/10 smoke therefore does **not** prove the real Gateway has those
+routes; `gui/test_live_proxy.py` does, and it reports them as 404 `not_found`.
+
+The browser check in `smoke_test.py --browser` requires Playwright + Chromium and
+is optional; it was not available in the verification environment.
+
 ## Build and smoke checks
 
 ```sh
@@ -120,6 +187,8 @@ make gui-build      # py_compile both Python files, node --check both JS files, 
 make test-gui       # starts the mock on an ephemeral port and runs 10 HTTP/HTML assertions
 python3 gui/smoke_test.py            # same, standalone
 python3 gui/smoke_test.py --browser  # + headless Chromium render + screenshot (optional)
+python3 gui/test_live_proxy.py       # real control plane + Gateway + federationd, trusted + strict
+node gui/test_client_fallback.js     # client fallback against live-shaped fixtures (or --base/--key)
 ```
 
 `--browser` requires the Python `playwright` package and an installed Chromium;
@@ -144,6 +213,12 @@ writes the screenshot.
 - `mock_server.py` — stdlib static + mock API, or `--upstream` proxy to a live
   Gateway. Mock auth is `demo-key` (or `--api-key`).
 - `smoke_test.py` — headless HTTP/HTML smoke (optional `--browser` screenshot).
+- `test_client_fallback.js` — runs the real `api.js`/`app.js` against
+  live-shaped 404/200 fixtures (or a live proxy via `--base`/`--key`) and asserts
+  the jobs/FL fallbacks and the strict-mode admin-key note.
+- `test_live_proxy.py` — builds the real control plane/Gateway/federationd, runs
+  the mock worker, and asserts the live trusted/strict proxy matrix plus the
+  client fallback harness.
 - `screenshots/dashboard-mock.png` — generated screenshot (not required to run).
 
 ## Troubleshooting

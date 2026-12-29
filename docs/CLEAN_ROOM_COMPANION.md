@@ -71,9 +71,10 @@ Affero in 164 source/manifest/lockfile files).
 - **No network isolation:** the clean-room gate uses loopback only, but the
   process was not run under a network namespace; external egress was not
   blocked. No SDK/test performs an external request.
-- **Not a production Gateway:** the mock is a test double, not Agent A's
-  :8000 Gateway. If/when the Gateway lands, rerun the same gate against
-  `MAHWAWK_GATEWAY_URL` and record any subset differences.
+- **Not the production Gateway:** the mock is a test double, not the real
+  :8000 Gateway. The clean-room gate stays on the mock; the live Gateway path
+  is covered separately by `make sdk-conformance-live` (24/24 core integration
+  checks).
 - **Not the FL full real gate:** `/tmp/flvenv312`, llama-server binaries, and
   HF/PEFT models were absent. The documented historical FL PASS was not rerun;
   this clean-room does not claim a fresh FL result.

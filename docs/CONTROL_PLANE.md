@@ -143,11 +143,14 @@ placement-plan validation.
 - `make verify` — lint (`go vet`, cargo fmt/clippy), test, contract, licenses.
 - `make gateway` / `make run-gateway` — build/run the Gateway; the control
   plane binary is built alongside.
-- Real inference is not claimed: this host has no `llama-server`/`ggml-rpc` and
-  no model weights. `scripts/gateway_e2e.sh` documents the e2e flow and uses a
-  deterministic stub worker (or a real `llama-server` when explicitly
-  configured), and the integration tests use the fake worker. The script exits
-  `0` with `SKIPPED` when the real engine is absent.
+- Real inference through the Gateway is demonstrated (`make gateway-e2e-real`,
+  PASS) with a real GGUF model via `scripts/real_worker.py` and a thin bridge
+  adapter to an OpenAI-compatible upstream. This host has no direct
+  `llama-server`/`ggml-rpc` binaries and no model weights, so the direct RPC
+  path is not run. `scripts/gateway_e2e.sh` documents the e2e flow and uses a
+  deterministic stub worker (or an external bridge worker when explicitly
+  configured); the integration tests use the fake worker. The script exits `0`
+  with `SKIPPED` when no real worker is configured.
 
 ## 6. Files
 

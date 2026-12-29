@@ -4,6 +4,11 @@
 **Ghostlink**. Federated learning is a **Beta** feature. The optional AF_XDP
 datapath is a separate **AGPL-3.0** plugin.
 
+**Release state.** v1.0.0, v1.0.1, and v1.0.2 are tagged and published; v1.0.2
+is signed/published from commit `816f71f` and recorded in its release manifest.
+The Helm Gateway coverage fix merged post-v1.0.2 in `d38e21d` (PR #6) is **not**
+in v1.0.2; it is the v1.0.3 candidate, which is not released.
+
 ## Locked decisions
 
 - Core license: **Apache-2.0**.
@@ -42,7 +47,7 @@ Excluded from v1.0:
 - Phase 2: 2-node split inference, failover, authz, single-node parity.
 - Phase 3: FL Beta acceptance; plugin optional and measured.
 - Phase 4: mTLS, focused Lean proofs, fuzzing, SBOM, signed releases.
-- Phase 5: clean-room install and v1.0.0.
+- Phase 5: clean-room install and v1.0.2 (Helm Gateway fix post-v1.0.2; v1.0.3 candidate pending).
 
 If FL Beta does not meet its acceptance criteria by the Phase 3 gate, it stays
 research/off and v1.0 ships inference-only.

@@ -1,8 +1,10 @@
 # Phase 4 — Security, Supply Chain & Hardening
 
-Status: implemented for the v1.0.0 candidate by Agent D on 2026-12-28 (PST).
-This document is the technical plan and acceptance record for mTLS hooks, SBOM,
-signed-release dry-run, fuzzing, the AGPL/copyleft gate, and rotation docs.
+Status: implemented for the v1.0.2 release by Agent D on 2026-12-28 (PST).
+The post-v1.0.2 Helm Gateway coverage fix (`d38e21d`) is not part of v1.0.2 and
+is the v1.0.3 candidate. This document is the technical plan and acceptance
+record for mTLS hooks, SBOM, signed-release dry-run, fuzzing, the AGPL/copyleft
+gate, and rotation docs.
 
 ## 0. Scope and non-claims
 
@@ -220,9 +222,9 @@ A's integration and are not claimed as wired in this phase.
   produces (expected layout under `dist/`; confirm exact names/paths with C).
   The script accepts any flat artifact directory via `--artifacts`. The
   `v1.0.0-rc.1` GitHub release was signed on 2026-12-28 with a persistent
-  local EC P-256 key; the signed bundle and SBOMs verify from the release. No
-  production `v1.0.0` release has been signed; production KMS/HSM/OIDC signing
-  remains.
+  local EC P-256 key; the signed bundle and SBOMs verify from the release.
+  v1.0.0, v1.0.1, and v1.0.2 are signed/published with that persistent local
+  key; production KMS/HSM/OIDC signing remains.
 - Make usage: `make sign-release` is a dry run (it refreshes the dry-run bundle
   with `--force`). For a persistent-key publish:
   `make sign-release RELEASE_DRY_RUN=0 SIGN_EXTRA="--artifacts dist --key /path/key"`.
@@ -289,7 +291,7 @@ timeout.
 | Item | Status | Evidence |
 | --- | --- | --- |
 | mTLS reusable package + demo + tests | implemented | `make test-mtls`, `make mtls-demo` PASS |
-| mTLS hooks/interface for A | documented, not wired into Go | §2.2/2.3, cross-agent request |
+| mTLS wiring into Gateway/control plane | implemented and e2e-tested | `control-plane/internal/tlscfg` + both mains; `make test-mtls-e2e` PASS (no-cert rejection, valid certs, Gateway→CP https link, no-CA fail-closed) |
 | Cert generation/renewal/rotation docs | implemented/runner documented | `gen_certs.sh`, `--renew`, `SECURITY_ROTATION.md` |
 | SBOM core + validation | implemented | `make sbom`/`sbom-check`, 3 files/1,043 components (521 core, 2 Go, 520 Rust) |
 | SBOM plugin path | documented (separate AGPL artifact) | §3 command |
@@ -301,20 +303,22 @@ timeout.
 | `SECURITY_ROTATION.md` updated | implemented | §1–§9 |
 | Production WAN/full-model/remote-plugin claims | none | §0, scope |
 
-Final local verification (2026-12-28): `make verify` exit 0; `make security` exit 0
-(license self-test, 166-file gate, 3-file/1,043-component SBOM, mTLS demo PASS,
-Go fuzz 21s/112,493 execs with no crash, Rust harness bounded run no panic,
-dry-run signing/verification OK). The `v1.0.0-rc.1` release was signed with a
-persistent local key and its SBOMs attached; a fresh GitHub release download
-passes `--verify-only` (13 artifacts) and SBOM check (3 files/1,043 components),
-with no private key in the release. Publish without `--key` exits 2; publish with
-a key verifies; tampered bundles and invalid SBOMs both exit 1; `security.yml`
-parses with jobs `license-gate`, `sbom`, `fuzz`, `mtls`, `sign-release`.
+Final local verification (2026-12-29): `make verify` exit 0; `make security` exit 0
+(license self-test, 169-file gate, 3-file/1,043-component SBOM, mTLS demo PASS,
+Go fuzz 204,549 execs/9 interesting with no crash, Rust harness bounded run no
+panic, dry-run signing/verification OK). v1.0.0–v1.0.2 were signed with a
+persistent local EC P-256 key and their SBOMs attached; fresh GitHub release
+downloads pass `--verify-only` and SBOM checks (13 artifacts for rc.1; 9 for
+v1.0.2), with no private key in the release. The post-v1.0.2 Helm fix `d38e21d`
+is not in any signed bundle and is the v1.0.3 candidate. Publish without
+`--key` exits 2; publish with a key verifies; tampered bundles and invalid
+SBOMs both exit 1; `security.yml` parses with jobs `license-gate`, `sbom`,
+`fuzz`, `mtls`, `sign-release`.
 
 ## 8. Open risks and limitations
 
-1. Gateway/control-plane mTLS call sites are not yet wired by Agent A; the hooks
-   and tests are ready, but the integration claim depends on A.
+1. mTLS is wired and e2e-tested; the remaining PKI risk is production CA/HSM
+   governance and revocation, not call-site wiring (see §7).
 2. No CRL/OCSP/revocation or HSM in the lab PKI; production needs an internal
    CA/HSM and revocation/expiry monitoring.
 3. Cosign local-PEM flow is unavailable in the installed cosign builds; use
@@ -341,7 +345,8 @@ parses with jobs `license-gate`, `sbom`, `fuzz`, `mtls`, `sign-release`.
   without changing the bridge schema; keep plugin SBOM separate.
 - **Parent:** run `make security` and `make verify` on the integrated tree, review
   diffs, and decide the real signing identity (persistent key vs cosign/OIDC)
-  before tagging v1.0.0.
+  before tagging a release (the v1.0.3 candidate for the post-v1.0.2 Helm fix,
+  or any later release).
 
 Next Phase 4 hardening candidates: CI secret scanning/history checks, expiry
 monitoring alerts, CRL/OCSP or internal CA integration, longer fuzz campaigns,

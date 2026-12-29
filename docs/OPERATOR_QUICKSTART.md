@@ -11,10 +11,12 @@ real gate are separate; see §7.
 (1.96 here), Node 20+ (22 here). Docker is optional. `make verify` baseline is
 green; this guide adds SDK/docs targets.
 
-> At 2026-12-28 the Gateway :8000 from Agent A was not yet present in the
-> working tree. The quickstart therefore uses the mock and labels every result
-> as mock/offline. If a Gateway is running, point `MAHWAWK_GATEWAY_URL` at it
-> and keep the same commands; the stable subset is compatible.
+> The Gateway `:8000` is built by `make gateway` and is present in this tree.
+> This quickstart still uses the shared mock Gateway so it needs no llama.cpp,
+> no model weights, and no Hugging Face environment. If a Gateway is running,
+> point `MAHWAWK_GATEWAY_URL` at it (`http://127.0.0.1:8000` by default) and
+> keep the same commands; the stable subset is compatible. The mock is a test
+> double, and every mock result is labeled mock/offline.
 
 ---
 
@@ -196,7 +198,8 @@ full procedure and evidence checklist are in
 
 ## 7. Real Gateway and FL Beta boundaries
 
-- **Gateway :8000:** when Agent A's Gateway is available, set
+- **Gateway :8000:** when a Gateway is available (`http://127.0.0.1:8000` in
+  this tree, built by `make gateway`), set
   `MAHWAWK_GATEWAY_URL=http://127.0.0.1:8000` and `MAHWAWK_API_KEY` (if the
   Gateway requires a key) and rerun §2/§4. If a shape differs, record it as a
   subset-version issue; do not change contract v1.0.0 without Parent approval.

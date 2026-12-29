@@ -1,7 +1,7 @@
-# Security rotation — 2026-12-28
+# Security rotation — 2026-12-29
 
 Status: active. Owner: release/security lead (Parent-office). Last updated:
-2026-12-28 (PST).
+2026-12-29 (PST).
 
 ## 1. Incident record and current state
 
@@ -21,7 +21,10 @@ Current security state:
   lab/ops PKI, not a production CA.
 - Release signing defaults to a dry run with an ephemeral key
   (`scripts/sign_release.sh`). Persistent release keys, when used, live in a
-  secret store/HSM and are never committed.
+  secret store/HSM and are never committed; v1.0.0–v1.0.2 were signed with a
+  persistent pinned EC P-256 key on the operator host (local, not KMS/HSM/OIDC),
+  and no key is committed. The post-v1.0.2 Helm fix `d38e21d` is not in any
+  signed bundle and awaits the v1.0.3 candidate.
 - The optional remote plugin remains post-v1.0 and mTLS-only. There are no
   production WAN, full-model FL, or remote-plugin claims in this document or in
   the core release path.
@@ -33,7 +36,7 @@ Current security state:
 | TLS root/offline CA key | Offline/HSM in production; lab `security/certs/ca.key` (gitignored) | 12–24 months, or on suspicion | Compromise, algorithm/scope change | Security lead |
 | TLS intermediate (if used) | Internal CA/issuing system | 12 months or per renewal | Compromise, scope change | Security lead |
 | TLS leaf certificates (Gateway, control plane, workers) | Node secret stores / lab `security/certs` | 90 days, automated with overlap | Near expiry, compromise, SAN drift | Platform/Node owner |
-| Persistent release signing key | Release secret store/HSM, never repo | 12 months or per release | Compromise, personnel change | Release manager |
+| Persistent release signing key | Release secret store/HSM or operator-host key file, never repo | 12 months or per release | Compromise, personnel change | Release manager |
 | Cosign/keyless signing | OIDC short-lived certificate + transparency log | Per signature (short-lived) | OIDC/IDP compromise, log anomaly | Release manager/CI owner |
 | GitHub secrets, PATs, SSH keys, registry credentials | GitHub/secret manager | 90 days or role change | Exposure, exit, audit finding | CI/release owner |
 | SBOM + signatures | Release artifacts / `build/security` | Per release | Rebuild, dependency change, signature verification failure | Release manager |
@@ -137,7 +140,9 @@ Persistent release signing:
 
 1. Store the private key in a secret manager/HSM accessible only to the release
    identity. Record its fingerprint and the certificate/subj in the release
-   notes or a signing registry.
+   notes or a signing registry. For the releases on record (v1.0.0–v1.0.2), the
+   key was a persistent pinned local EC P-256 key on the operator host, not
+   KMS/HSM/OIDC; production should move to a secret manager/HSM.
 2. To sign a release: `scripts/sign_release.sh --publish --artifacts dist
    --key /path/to/release.key --out build/security/release`. The script hashes
    every artifact, signs `SHA256SUMS` and `manifest.json`, verifies both,

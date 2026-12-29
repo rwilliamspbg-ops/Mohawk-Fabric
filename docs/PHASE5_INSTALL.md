@@ -1,13 +1,13 @@
 # Phase 5 — Installation, Packaging, and Clean-Room Procedure
 
-Version: **1.0.0** (see `VERSION`). Core license: **Apache-2.0**.
+Version: **1.0.2** (see `VERSION`). Core license: **Apache-2.0**.
 The optional AF_XDP plugin is **AGPL-3.0**, a separate repository/process, and is
 never installed, bundled, or required by this document. No model weights are
 downloaded or bundled by any command here.
 
 This document is the operator and release engineer's path from a clean machine to
 a running control plane, plus the exact clean-room procedure that was executed
-on 2026-12-28 on a host with Docker 29.10.2 (no podman), Go 1.26.8, and Rust
+on 2026-12-29 on a host with Docker 29.10.2 (no podman), Go 1.26.8, and Rust
 1.96.0. Commands are copy-pasteable. All paths below are relative to the repo
 root unless stated otherwise.
 
@@ -39,7 +39,7 @@ other machines.
 ### 2.1 From a release tarball (no toolchain)
 
 ```sh
-VERSION=1.0.0
+VERSION=1.0.2
 tarball="mohawk-control-plane_${VERSION}_linux_amd64.tar.gz"
 sha256sum -c SHA256SUMS            # from the release directory
 ./install.sh --tarball "$tarball" --prefix "$HOME/.local/bin"
@@ -87,8 +87,8 @@ without changing anything, and exits non-zero on forbidden paths.
 ### 2.3 Docker / Compose
 
 ```sh
-docker build -t mohawk-fabric-control-plane:1.0.0 .
-docker run --rm -p 127.0.0.1:8080:8080 mohawk-fabric-control-plane:1.0.0
+docker build -t mohawk-fabric-control-plane:1.0.2 .
+docker run --rm -p 127.0.0.1:8080:8080 mohawk-fabric-control-plane:1.0.2
 curl -fsS http://127.0.0.1:8080/health
 curl -fsS http://127.0.0.1:8080/version
 ```
@@ -156,8 +156,8 @@ kubectl -n mohawk-fabric port-forward svc/mohawk-control-plane 8080:8080
 curl -fsS http://127.0.0.1:8080/health
 ```
 
-Images are `mohawk-fabric-control-plane:1.0.0` and
-`mohawk-fabric-mock-worker:1.0.0`. Load/retag them for the cluster first
+Images are `mohawk-fabric-control-plane:1.0.2` and
+`mohawk-fabric-mock-worker:1.0.2`. Load/retag them for the cluster first
 (`kind load docker-image`, `minikube cache add`, or your registry). The worker
 Deployment spreads 3 replicas across nodes with `ScheduleAnyway`, so single-node
 clusters still schedule. The mock worker is a deterministic OpenAI-shaped stub,
@@ -166,7 +166,7 @@ not an inference engine, and carries no weights.
 Optional Gateway (not in the default set; apply after the default manifests):
 
 ```sh
-docker build -t mohawk-fabric-control-plane:1.0.0 .   # contains both binaries
+docker build -t mohawk-fabric-control-plane:1.0.2 .   # contains both binaries
 kubectl apply -f deploy/k8s/optional/
 ```
 
@@ -219,10 +219,10 @@ filesystems, topology spread across hostnames.
 native binary, and writes:
 
 ```
-release/1.0.0/
-  mohawk-control-plane_1.0.0_linux_amd64.tar.gz
-  mohawk-control-plane_1.0.0_linux_arm64.tar.gz
-  mohawk-fabric-deployment-1.0.0.tar.gz
+release/1.0.2/
+  mohawk-control-plane_1.0.2_linux_amd64.tar.gz
+  mohawk-control-plane_1.0.2_linux_arm64.tar.gz
+  mohawk-fabric-deployment-1.0.2.tar.gz
   SHA256SUMS
   packaging-manifest.json
   LICENSE  NOTICE  THIRD_PARTY_NOTICES.md  VERSION
@@ -299,17 +299,17 @@ Step by step (mirrors the script; each step is also visible in the log):
    mounts the snapshot and runs:
    `docker exec <c> env -i PATH=/usr/local/go/bin:/usr/bin:/bin HOME=/tmp sh -c './install.sh --build --prefix /opt/mf'`
    then starts the installed binary with `env -i` and curls `/health` and
-   `/version`, asserting `version == 1.0.0`.
+   `/version`, asserting `version == 1.0.2`.
 4. **Tarball clean-room install.** On the host (or any minimal env):
    `env -i PATH=/usr/bin:/bin HOME=<tmp> ./install.sh --tarball
-   release/1.0.0/mohawk-control-plane_1.0.0_linux_amd64.tar.gz --prefix <tmp>/opt/bin`
+   release/1.0.2/mohawk-control-plane_1.0.2_linux_amd64.tar.gz --prefix <tmp>/opt/bin`
    then run it with `env -i` and curl both endpoints, asserting the stamped
    version. The tarball also contains `bin/mohawk-gateway`; install it with
    the same `--tarball` invocation and smoke the full path with the mock
    worker:
 
    ```sh
-   python3 deploy/gateway_smoke.py --bin-dir <prefix> --expect-version 1.0.0 \
+   python3 deploy/gateway_smoke.py --bin-dir <prefix> --expect-version 1.0.2 \
      --mock-worker deploy/mock-worker/main.py
    ```
 
@@ -318,7 +318,7 @@ Step by step (mirrors the script; each step is also visible in the log):
    registration, `/v1/models`, `/ready`, and `/v1/chat/completions` returning
    the fake-worker completion. No Go/Rust is used in this path.
 5. **Docker build + smoke.** `python3 deploy/docker_smoke.py --context
-   <snapshot> --version 1.0.0` builds the image, runs the control plane, mock
+   <snapshot> --version 1.0.2` builds the image, runs the control plane, mock
    worker, and Gateway containers on a private network, and asserts control
    plane `/health`/`/version`, Gateway `/health`/`/version`, `/v1/models`
    401-without-key, worker/model registration, `/ready`, `/v1/models`, a
@@ -330,7 +330,7 @@ Step by step (mirrors the script; each step is also visible in the log):
    mohawk deploy/helm/mohawk-fabric --namespace mohawk-fabric` when Helm is
    installed. Missing tools are reported as `SKIP`, not `PASS`.
 7. **Release check.** `python3 deploy/package.py check --release
-   release/1.0.0`: digests, tarball layout (both binaries), absence of
+   release/1.0.2`: digests, tarball layout (both binaries), absence of
    weights/author-local paths, LICENSE text, the full control plane + Gateway
    + mock worker smoke from the native tarball, and ELF `e_machine` checks for
    both components on the other architecture.
@@ -340,8 +340,8 @@ Step by step (mirrors the script; each step is also visible in the log):
 
 Pass criteria: zero `FAIL` lines; `SKIP` lines are acceptable only when the
 tool is genuinely absent and are listed in the summary. The recorded run on
-2026-12-28 (Docker available, Helm/kubectl not both installed) is summarized
-in §6; re-run `make cleanroom` for the current machine's result.
+2026-12-29 (Docker, Helm, and kubectl available) is summarized in §6; re-run
+`make cleanroom` for the current machine's result.
 
 ### Manual reproduction (without the script)
 
@@ -359,7 +359,7 @@ docker run --rm -v "$PWD":/src -w /src golang:1.27-bookworm sh -c '
   CONTROL_PLANE_ADDR=127.0.0.1:8080 /opt/mf/bin/mohawk-control-plane >/tmp/cp.log 2>&1 &
   sleep 2; curl -fsS http://127.0.0.1:8080/health; echo
   curl -fsS http://127.0.0.1:8080/version; echo'
-python3 deploy/gateway_smoke.py --bin-dir /opt/mf/bin --expect-version 1.0.0 \
+python3 deploy/gateway_smoke.py --bin-dir /opt/mf/bin --expect-version 1.0.2 \
   --mock-worker deploy/mock-worker/main.py
 ```
 
@@ -368,14 +368,15 @@ the snippet uses `/opt/mf/bin` so the binary path is `/opt/mf/bin/mohawk-control
 
 ---
 
-## 6. Recorded clean-room result (2026-12-28)
+## 6. Recorded clean-room result (2026-12-29)
 
-<!-- CLEAN_ROOM_RESULT: recorded from the 2026-12-28 run; regenerate with
+<!-- CLEAN_ROOM_RESULT: recorded from the 2026-12-29 run; regenerate with
      `make cleanroom` and update this summary if the procedure changes. -->
 
-Recorded 2026-12-28: `make cleanroom` finished with **0 failures** (16 PASS
-lines, 0 SKIP) on a host with Docker 29.10.2, kubectl v1.32.0, and Helm
-v3.16.3 installed. Full transcript: `deploy/evidence/clean-room.log`.
+Recorded 2026-12-29: `make cleanroom` finished with **0 failures** (0 SKIP) on
+a host with Docker 29.10.2, kubectl v1.32.0, and Helm v3.16.3 installed, using
+the 1.0.2 release artifacts. Full transcript:
+`deploy/evidence/clean-room.log`.
 
 Coverage in that run:
 
@@ -384,22 +385,23 @@ Coverage in that run:
   author-local paths or weights in the packaging surface;
 * in-container clean build/install in `golang:1.27-bookworm` with `env -i`
   and a system PATH, then `/health` and `/version` from the installed binary
-  (version stamped to 1.0.0);
+  (version stamped to 1.0.2);
 * release tarball install with `env -i`, no toolchain, into a nested
-  non-existent prefix, then `/health` and `/version` (1.0.0) for the control
+  non-existent prefix, then `/health` and `/version` (1.0.2) for the control
   plane and a full Gateway smoke from the installed binaries
   (`/health`, `/version`, `/v1/models` 401-without-key, worker/model
   registration, `/ready`, `/v1/models`, and `/v1/chat/completions` returning
   the fake-worker completion);
 * Docker image build + container smoke: control plane and Gateway
-  `/health`/`/version` (1.0.0), `contract_version` 1.0.0, `/v1/models` 401
+  `/health`/`/version` (1.0.2), `contract_version` 1.0.0, `/v1/models` 401
   without a key, mock worker + model registration, `/ready`, `/v1/models`, a
   `/v1/chat/completions` fake-worker completion, healthcheck `healthy`, and
   non-root users;
 * `kubectl apply --dry-run=client` for `deploy/k8s/` and
   `deploy/k8s/optional/` (Gateway Deployment, Secret, registration Job);
-  `helm template` rendered 2 Deployments and 2 Services (1 control plane,
-  3 workers);
+  `helm template` rendered the default 2 Deployments/2 Services (1 control
+  plane, 3 workers) and, with `gateway.enabled=true`, 3 Deployments/3 Services
+  plus 1 Secret and 1 registration Job;
 * `deploy/package.py check`: checksums, tarball layout with both binaries, no
   weights/author-local paths, the full control plane + Gateway + mock worker
   smoke from the native tarball, and arm64 ELF `e_machine` checks for both
@@ -407,6 +409,11 @@ Coverage in that run:
 
 Reproduce with `make cleanroom` (or `make cleanroom-quick` without Docker).
 Missing tools are reported as `SKIP`, never `PASS`.
+
+Log note: `deploy/gateway_smoke.py` prints a hardcoded `gateway /version 1.0.0`
+label in two PASS lines while its assertion uses `--expect-version 1.0.2`; the
+JSON detail in `deploy/evidence/clean-room.log:93` (2026-12-29 run) shows
+`"version": "1.0.2"`. This is a cosmetic log-label bug, not a version mismatch.
 
 ---
 
@@ -452,12 +459,12 @@ tooling, D's secrets; not run here):
 
 ```sh
 # after D provides cosign/sigstore and a signing identity
-cd release/1.0.0
+cd release/1.0.2
 cosign sign-blob --yes \
-  --bundle mohawk-control-plane_1.0.0_linux_amd64.tar.gz.sigstore.json \
-  mohawk-control-plane_1.0.0_linux_amd64.tar.gz
+  --bundle mohawk-control-plane_1.0.2_linux_amd64.tar.gz.sigstore.json \
+  mohawk-control-plane_1.0.2_linux_amd64.tar.gz
 cosign verify-blob --bundle ... --certificate-identity ... --certificate-oidc-issuer ... \
-  mohawk-control-plane_1.0.0_linux_amd64.tar.gz
+  mohawk-control-plane_1.0.2_linux_amd64.tar.gz
 ```
 
 C must not hold or commit signing keys, and must not add a `sign-release` target
@@ -507,10 +514,16 @@ that can sign without D's dry-run path. SBOM generation is D's
 * Agent A owns the production control plane/Gateway. Packaging asserts the
   endpoints and the full Gateway path with the mock worker (health, version,
   auth, registration, `/v1/models`, chat completion), but not real llama.cpp
-  inference, tensor-split placement, or multi-node behavior.
+  inference, tensor-split placement, or multi-node behavior. Real inference
+  through the Gateway is covered separately by `make gateway-e2e-real` with a
+  GGUF and a bridge adapter; tensor-split placement/multi-node behavior remains
+  outside packaging.
 * Cross-arm binaries (both the control plane and the Gateway) are ELF-checked
-  but not executed on this host (no qemu binfmt); an arm64 machine or emulator
-  should run `install.sh --tarball` once before a tagged release.
+  and, per the prior 2026-12-29 record, executed under qemu-user via
+  `make test-arm64-qemu` (`/ready` 200 and a full chat completion); this
+  integration pass did not rerun that gate because `qemu-aarch64-static` is
+  absent (exit 2), and the script defaults to the v1.0.0 tarball. Native arm64
+  hardware is not run.
 * The mock worker is a stub; it is not evidence of inference throughput,
   latency, or multi-node split behavior. Those gates are `make two-node`,
   `make failover`, and `make parity` with real RPC workers.

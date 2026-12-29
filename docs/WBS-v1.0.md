@@ -1,11 +1,12 @@
 # Mohawk Fabric v1.0 — Work Breakdown & Status Board
 
-Updated: 2026-12-28 (PST)
+Updated: 2026-12-29 (PST)
 Parent: Parent Orchestrator (desk-mini)
-Repo: `/home/ryan/Mohawk-Fabric` (branch `main`; integration committed as
-pre-release tag `v1.0.0-rc.1`; final `v1.0.0` not tagged)
+Repo: `/home/ryan/Mohawk-Fabric` (branch `main`; `v1.0.0`, `v1.0.1`, and `v1.0.2`
+tagged/published; the Helm Gateway coverage fix `d38e21d` merged post-v1.0.2;
+v1.0.3 is a candidate, not released)
 
-## Current verified state (checked 2026-12-28)
+## Current verified state (checked 2026-12-29)
 
 | Item | Result | Evidence |
 | --- | --- | --- |
@@ -14,10 +15,14 @@ pre-release tag `v1.0.0-rc.1`; final `v1.0.0` not tagged)
 | Phase 2 gates | Documented PASS; **not rerun here** | README + `docs/PHASE2_*.md`; harness needs an RPC-enabled llama.cpp build and GGUF, neither present on this host |
 | FL Beta full real gate | Documented PASS 6/6 (233 PASS lines); **not rerun here** | README; needs HF/PEFT env and llama.cpp checkout; `/tmp/flvenv312` and `~/Ghostlink/models` absent |
 | Control plane + Gateway | Implemented: :8080 production control plane + :8000 Gateway (auth/routing/audit/metrics/placement/OpenAI), federationd proxy | `control-plane/main.go`, `cmd/gateway`, `internal/gateway`, `docs/API.md`; `make verify`, `make test-gateway` |
+| Gateway real inference | PASS via bridge adapter | `make gateway-e2e-real`: real GGUF qwen2.5-coder:3b through `scripts/real_worker.py`; non-stream/SSE, worker-loss fail-closed |
+| mTLS wiring | PASS e2e | `make test-mtls-e2e`: both listeners require client certs, Gateway→CP https link, no-CA startup fails closed |
 | GUI | Implemented: read-only dashboard + mock/static server + 10-check smoke + screenshots | `gui/`, `docs/GUI.md`; `make test-gui` 10/10 |
-| Packaging / clean-room | Implemented: install.sh, Docker/Compose, K8s/Helm, release build/check, clean-room; Gateway inclusion follow-up | `install.sh`, `Dockerfile`, `deploy/`, `docs/PHASE5_INSTALL.md`; `make package-check` |
-| Security / supply chain | Implemented: mTLS package/lab PKI, SBOM, fuzz, signing/verify, AGPL gate | `security/`, `fuzz/`, `scripts/sbom.py`, `scripts/sign_release.sh`; `make security` |
-| SDKs / docs | Implemented: Go/Rust/Python/TS clients + conformance + operator/architecture/benchmark/clean-room docs | `sdk/`, `docs/SDK.md`; `make sdk-conformance` 9/9 |
+| Packaging / clean-room | Implemented: install.sh, Docker/Compose, K8s/Helm, release build/check, clean-room; Helm Gateway coverage post-v1.0.2 | `install.sh`, `Dockerfile`, `deploy/`, `docs/PHASE5_INSTALL.md`; `make package-check` |
+| Helm Gateway coverage | PASS (post-v1.0.2, not in v1.0.2) | `make helm-gateway-check` exit 0: default 2/2 no Gateway; enabled 3/3 + Secret + Job; `scripts/helm_gateway_check.sh` |
+| Security / supply chain | Implemented: mTLS wired/e2e, SBOM, fuzz, signing/verify, AGPL gate | `security/`, `fuzz/`, `scripts/sbom.py`, `scripts/sign_release.sh`; `make security` exit 0; v1.0.2 signed/published |
+| SDKs / docs | Implemented: Go/Rust/Python/TS clients + conformance + operator/architecture/benchmark/clean-room docs | `sdk/`, `docs/SDK.md`; `make sdk-conformance` 9/9 mock; `make sdk-conformance-live` 24/24 |
+| Release state | v1.0.2 signed/published from `816f71f`, manifest `dirty_tree: false` | `release/1.0.2-signed`, GitHub release; Helm fix `d38e21d` post-v1.0.2; v1.0.3 candidate not released |
 
 Important: the prompt's "control plane is a skeleton" was true for the original
 :8080 process, but not for the FL coordinator. Agent A has since replaced the
@@ -30,24 +35,27 @@ statement is superseded by the integration results below.
 | --- | --- | --- | --- |
 | A — Control plane + Gateway | Agent A | **Complete**; :8080 production control plane + :8000 Gateway, federationd proxy, placement parity, integration tests, `docs/API.md` | `make verify` exit 0; `make test-gateway` all named tests pass; `scripts/gateway_e2e.sh` PASS twice (stub worker) |
 | B — GUI | Agent B | **Complete**; read-only dashboard, mock/static server, 10-check smoke, docs, headless screenshots, live Gateway proxy | `gui/`, `docs/GUI.md`; `make test-gui` 10/10; live smoke shows node/audit fallback/plugin/FL-disabled/25 metrics; known `/api/jobs` and FL-round-detail gaps documented |
-| C — Packaging / clean-room | Agent C | **Complete**; `package.py` builds/smokes Gateway, release tarballs/manifests include it, Docker/compose/K8s optional docs cover it; full clean-room 16/0/0 with Gateway | `make package-check`, `make gateway-smoke`, `make cleanroom` (16 PASS/0 FAIL/0 SKIP), `make docker-smoke` |
-| D — Security / supply chain | Agent D | **Complete**; mTLS package/lab PKI, SBOM, fuzz, signing/verify, AGPL gate, Phase 4 docs | `make security` exit 0: license self-test, SBOM 3 files/1,041 components, mTLS PASS + 3 negatives, Go fuzz 204,549 execs/9 interesting, Rust bounded harness, signing dry-run/verify |
+| C — Packaging / clean-room | Agent C | **Complete**; `package.py` builds/smokes Gateway, release tarballs/manifests include it, Docker/compose/K8s optional docs cover it; full clean-room 16/0/0 with 1.0.2 and Gateway | `make package-check`, `make gateway-smoke`, `make cleanroom` (16 PASS/0 FAIL/0 SKIP), `make docker-smoke` |
+| D — Security / supply chain | Agent D | **Complete**; mTLS package/lab PKI, SBOM, fuzz, signing/verify, AGPL gate, Phase 4 docs | `make security` exit 0: license self-test, SBOM 3 files/1,043 components, mTLS PASS + 3 negatives, Go fuzz 204,549 execs/9 interesting, Rust bounded harness, signing dry-run/verify |
 | E — SDKs / docs / FL polish | Agent E | **Complete**; Go/Rust/Python/TS clients, conformance, mock gateway, docs | `make sdk-conformance` 9/9; per-SDK suites pass; clean-room copy passes |
 
-### Integration checks rerun by Parent (2026-12-28)
+### Integration checks rerun by Parent (2026-12-29)
 
 | Check | Result | Notes |
 | --- | --- | --- |
-| `make verify` | exit 0 | lint, Go+Rust tests, contract 6 examples/8 artifacts, license gate 166 files |
+| `make verify` | exit 0 | lint, Go+Rust tests, contract 6 examples/8 artifacts, license gate |
 | `make test-gateway` | exit 0 | auth, routing/OpenAI shape, deterministic placement, fail-closed no-retry, failover, streaming, validation, audit, metrics, admin key, federation/plugin, no-workers/capacity, ready |
 | `make test-gui` | exit 0 | 10/10 checks: self-contained HTML, assets/endpoint wiring, public endpoints, auth 401/200 both headers, nodes, optional plugin, federation + FL round 2/3, 3 jobs, audit limit, unknown 404 |
 | `scripts/gateway_e2e.sh` | PASS twice | real built CP+Gateway+stub worker; auth/OpenAI/streaming/audit/metrics/federation; worker loss -> fail-closed 502/503 + Retry-After, no in-flight retry. Uses ephemeral ports; a stale clean-room control plane on :18081 caused one false 502 before the fix |
 | `make gateway-smoke` | **exit 0** | release-built CP+Gateway+stub worker: health/version, auth, node/model registration, `/v1/models`, chat completion, `/ready` |
 | `make docker-smoke` | exit 0 | Docker build/smoke: CP+Gateway+mock worker, auth 401, registration, `/ready`, `/v1/models`, chat, non-root |
 | `make sdk-conformance` | exit 0 | 9/9 checks; Python 6/6 + 8/8 + 9/9; Go 6/6 + 8/8 + 15/15; Rust 6/6 + 8/8 + 40/40; TS 6/6 + 8/8 + 26/26 |
-| `make security` | exit 0 | license self-test; SBOM 3 files/1,041 components; mTLS PASS + 3 negatives; Go fuzz 204,549 execs/9 interesting; Rust harness; signing dry-run/verify |
-| `make package-check` | exit 0 | current release (control-plane + Gateway): checksums/layout/no weights/paths + amd64 smoke + arm64 ELF |
-| Full clean-room with Gateway | **PASS 16 / 0 / 0** | C rerun 2026-12-28 with Gateway in the release set; `deploy/evidence/clean-room.log` |
+| `make sdk-conformance-live` | exit 0, 24/24 | 6/6 core integration checks per SDK against a real CP+Gateway+worker |
+| `make security` | exit 0 | license self-test; SBOM 3 files/1,043 components; mTLS PASS + 3 negatives; Go fuzz 204,549 execs/9 interesting; Rust harness; signing dry-run/verify |
+| `make package-check` | exit 0 | current release/1.0.2 (control-plane + Gateway): checksums/layout/no weights/paths + amd64 smoke + arm64 ELF |
+| `make helm-gateway-check` | exit 0 | default 2/2 no Gateway; enabled 3/3 + Secret/Job; Gateway image/MF_SERVICE/:8000/CP URL/probes/registration |
+| Full clean-room with Gateway | **PASS 16 / 0 / 0** | rerun 2026-12-29 with 1.0.2 artifacts; `deploy/evidence/clean-room.log` |
+| `make test-arm64-qemu` | not rerun here | prior record PASS 2026-12-29; qemu-aarch64-static absent (exit 2); script defaults to 1.0.0 tarball |
 
 ## Priority order (default)
 
@@ -236,27 +244,33 @@ output, sample usage snippets, open risks, cross-agent needs.
   interface conflicts, and updates README/PRODUCT_SCOPE/phase docs only with
   evidence.
 
-## Release checklist (target v1.0.0)
+## Release checklist (target v1.0.2; v1.0.3 candidate for the Helm fix)
 
 - [x] P0: Gateway/control plane API documented and integration-tested (A)
       (`make verify`, `make test-gateway`, `gateway_e2e.sh`)
 - [x] P0: clean install + Docker/compose + K8s/Helm demo; clean-room 16 PASS /
-      0 FAIL / 0 SKIP with Gateway included; package-check/gateway-smoke/
+      0 FAIL / 0 SKIP with 1.0.2 artifacts and Gateway included; Helm default
+      2/2 and enabled 3/3 + Secret/Job; package-check/gateway-smoke/
       docker-smoke green (C)
 - [x] P1: GUI operator surface usable with Gateway auth (B; `make test-gui`
       10/10, screenshots, live proxy); `/api/jobs`/FL-round endpoint additions
-      remain documented gaps
-- [x] P1: mTLS hooks, SBOM, signed release dry-run, fuzz targets, AGPL gate
-      (D; `make security` green)
+      remain documented, non-blocking gaps
+- [x] P1: mTLS wired into both listeners + e2e, SBOM, signed release
+      dry-run, fuzz targets, AGPL gate (D; `make security` exit 0)
 - [x] P1: SDKs + conformance + operator/architecture/benchmark docs; clean-room
-      companion (E; `make sdk-conformance` 9/9)
-- [ ] Parent: final clean-tag build, sign/SBOM the final artifact set, rerun
-      clean-room, and publish the readiness report sign-off
+      companion (E; `make sdk-conformance` 9/9 mock; live 24/24)
+- [x] P1: Helm Gateway coverage (post-v1.0.2 `d38e21d`): `make helm-gateway-check`
+      exit 0; default 2/2 no Gateway, enabled 3/3 + Secret/Job
+- [x] v1.0.2 clean commit, package, clean-room, security, sign/verify/tag/publish
+      (`release/1.0.2-signed`, manifest `dirty_tree: false`)
+- [ ] v1.0.3 candidate: clean package/sign/tag/publish of `d38e21d` Helm fix
 - [ ] Phase 2 and FL Beta gates rerun or explicitly re-documented with current
-      evidence (Parent; prerequisites may be absent)
-- [ ] README/PRODUCT_SCOPE status tables reflect actual state; no marketing
-      overclaims
-- [ ] `make verify` green; release artifacts/checksums/SBOM/signature present
-- [ ] Clean-room fresh-machine install + verified inference (+ optional FL
-      Beta within scope)
-- [ ] Tagged `v1.0.0` release notes and checklist signed off by Parent
+      evidence (Parent; prerequisites absent, so documented PASS is carried
+      from prior work and labeled as such)
+- [x] README/PRODUCT_SCOPE status tables reflect actual state; no marketing
+      overclaims (updated this pass)
+- [x] `make verify` green; release 1.0.2 artifacts/checksums/SBOM/signature present
+- [x] Clean-room fresh-machine install PASS; verified inference through the
+      Gateway via `make gateway-e2e-real` (real GGUF, non-production loopback)
+- [x] v1.0.2 release notes/checklist recorded (signed/published); v1.0.3
+      candidate notes pending
