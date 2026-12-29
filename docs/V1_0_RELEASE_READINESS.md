@@ -2,7 +2,7 @@
 
 Date: 2026-12-29 (PST)
 Repo: `/home/ryan/Mohawk-Fabric` (`main`; tag `v1.0.0` signed and published from
-the release commit `44992225952be360db82f2db234de5c828b9bb44`; pre-release
+the release commit `a8f8c6f65d721c23a58131f37346622841c2d67e`; pre-release
 `v1.0.0-rc.1` also exists)
 Scope: Apache-2.0 core; optional separate AGPL-3.0 AF_XDP plugin; FL Beta only
 (tiny/LoRA, 2–3 LAN clients).
@@ -141,7 +141,7 @@ a test failure.
    on both servers, valid-cert acceptance, the Gateway→CP https mTLS link, and
    fail-closed startup when TLS has no CA. Remote plugin remains post-v1.0/mTLS-only.
 4. **SIGNED AND PUBLISHED — final clean-tag signing/publishing.** The release
-   commit `44992225952be360db82f2db234de5c828b9bb44` was packaged with
+   commit `a8f8c6f65d721c23a58131f37346622841c2d67e` was packaged with
    `dirty_tree: false`, signed with the persistent pinned EC P-256 key
    (certificate fingerprint `B3:CB:33:04:B1:D5:07:B9:C7:09:52:EF:6A:C8:54:AC:AF:65:67:5A:C7:5C:A3:22:D2:3B:83:CB:90:E0:DF:D5`),
    and `scripts/sign_release.sh --verify-only release/1.0.0-signed` passes
