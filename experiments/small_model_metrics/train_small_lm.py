@@ -30,6 +30,7 @@ import os
 import platform
 import sys
 import time
+import tracemalloc
 import urllib.request
 from pathlib import Path
 from typing import Iterable
@@ -207,6 +208,9 @@ def train_epochs(
     deadline: float | None = None,
     log_every: int = 0,
     tag: str = "train",
+    eval_set: torch.Tensor | None = None,
+    token_bytes: torch.Tensor | None = None,
+    history: list | None = None,
 ) -> tuple[float, int, bool]:
     """Train for up to `epochs` epochs. Returns (mean train nats/token, updates, truncated)."""
     if optimizer is None:
@@ -239,6 +243,9 @@ def train_epochs(
         if truncated:
             break
         last_loss = epoch_nats / max(1, epoch_tokens)
+        if eval_set is not None and token_bytes is not None and history is not None:
+            metrics = evaluate(model, eval_set, batch_size, device, token_bytes)
+            history.append({"epoch": epoch + 1, "train_nats_per_token": last_loss, **metrics})
         if log_every and (epoch + 1) % log_every == 0:
             print(f"  [{tag}] epoch {epoch + 1}/{epochs} train_nats/token {last_loss:.4f}", flush=True)
     return last_loss, total_updates, truncated
@@ -322,7 +329,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--batch-size", type=int, default=32)
     p.add_argument("--lr", type=float, default=1e-3)
     p.add_argument("--weight-decay", type=float, default=0.01)
-    p.add_argument("--epochs", type=int, default=12, help="centralized epochs / FedAvg rounds")
+    p.add_argument("--epochs", type=int, default=12, help="centralized epochs")
+    p.add_argument("--fedavg-rounds", type=int, default=None,
+                   help="FedAvg rounds (default: --epochs)")
     p.add_argument("--local-epochs", type=int, default=1, help="local epochs per FedAvg round")
     p.add_argument("--clients", type=int, default=2)
     p.add_argument("--val-fraction", type=float, default=0.1)
@@ -331,6 +340,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--n-heads", type=int, default=4)
     p.add_argument("--ffn-dim", type=int, default=768)
     p.add_argument("--dropout", type=float, default=0.0)
+    p.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto",
+                   help="auto uses CUDA when available, otherwise CPU")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--threads", type=int, default=min(8, os.cpu_count() or 1))
     p.add_argument("--time-budget", type=float, default=1500.0, help="seconds; 0 = no limit")
@@ -380,13 +391,21 @@ def main() -> int:
     args = parse_args()
     torch.set_num_threads(args.threads)
     torch.manual_seed(args.seed)
-    device = torch.device("cpu")
+    if args.device == "cuda":
+        device = torch.device("cuda")
+    elif args.device == "auto":
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    else:
+        device = torch.device("cpu")
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats()
     script_dir = Path(__file__).resolve().parent
     outdir = args.outdir or script_dir
     outdir.mkdir(parents=True, exist_ok=True)
     data_path = args.data or (script_dir / "data" / "tinyshakespeare.txt")
 
     t0 = time.time()
+    tracemalloc.start()
     deadline = t0 + args.time_budget if args.time_budget > 0 else None
 
     print("=" * 78)
@@ -425,6 +444,8 @@ def main() -> int:
 
     print(f"[train] centralized: {args.epochs} epochs, batch {args.batch_size}, lr {args.lr}",
           flush=True)
+    centralized_history: list = []
+    centralized_start = time.time()
     train_loss, train_updates, truncated = train_epochs(
         model,
         train_w,
@@ -436,7 +457,11 @@ def main() -> int:
         deadline=deadline,
         log_every=args.log_every,
         tag="centralized",
+        eval_set=val_w,
+        token_bytes=tokenizer.token_bytes,
+        history=centralized_history,
     )
+    centralized_elapsed = time.time() - centralized_start
     centralized = evaluate(model, val_w, args.batch_size, device, tokenizer.token_bytes)
     train_metrics = evaluate(model, train_w, args.batch_size, device, tokenizer.token_bytes)
     print(f"[centralized] train_nats/token {train_metrics['nats_per_token']:.4f} | "
@@ -460,8 +485,9 @@ def main() -> int:
         samples.append({"prompt": prompt, "generation": gen, "seed": args.seed + i})
 
     fedavg_block = None
+    fedavg_rounds = args.fedavg_rounds if args.fedavg_rounds is not None else args.epochs
     if not args.no_fedavg:
-        print(f"\n[fedavg] {args.clients} clients, {args.epochs} rounds x "
+        print(f"\n[fedavg] {args.clients} clients, {fedavg_rounds} rounds x "
               f"{args.local_epochs} local epoch(s), row-split train data", flush=True)
         # Split train rows (windows) across clients, disjoint.
         g = torch.Generator().manual_seed(args.seed + 1)
@@ -497,7 +523,8 @@ def main() -> int:
             dropout=args.dropout,
         ).to(device)
         fedavg_updates = 0
-        for r in range(args.epochs):
+        round_metrics: list = []
+        for r in range(fedavg_rounds):
             if deadline is not None and time.time() > deadline:
                 print("  [fedavg] time budget reached, stopping rounds early", flush=True)
                 break
@@ -518,16 +545,16 @@ def main() -> int:
                 [m.state_dict() for m in client_models]
             )
             global_model.load_state_dict(avg_state)
-            if (r + 1) % max(1, args.epochs // 4) == 0 or r == args.epochs - 1:
-                m = evaluate(global_model, val_w, args.batch_size, device, tokenizer.token_bytes)
-                print(f"  round {r + 1}/{args.epochs} val_nats/token {m['nats_per_token']:.4f} "
-                      f"ppl {m['perplexity']:.2f} bpb {m['bits_per_byte']:.4f}", flush=True)
+            m = evaluate(global_model, val_w, args.batch_size, device, tokenizer.token_bytes)
+            round_metrics.append({"round": r + 1, "val": m})
+            print(f"  round {r + 1}/{fedavg_rounds} val_nats/token {m['nats_per_token']:.4f} "
+                  f"ppl {m['perplexity']:.2f} bpb {m['bits_per_byte']:.4f}", flush=True)
         fedavg_metrics = evaluate(global_model, val_w, args.batch_size, device, tokenizer.token_bytes)
         fedavg_train = evaluate(global_model, train_w, args.batch_size, device, tokenizer.token_bytes)
         fedavg_block = {
             "label": "standalone 2-client FedAvg simulation (toy, single machine)",
             "clients": args.clients,
-            "rounds": args.epochs,
+            "rounds": fedavg_rounds,
             "local_epochs_per_round": args.local_epochs,
             "client_split": "disjoint random split of centralized train windows",
             "aggregation": "uniform mean of client state dicts (FedSGD-style averaging)",
@@ -535,6 +562,7 @@ def main() -> int:
             "fedavg_optimizer_updates": fedavg_updates,
             "val": fedavg_metrics,
             "train": fedavg_train,
+            "round_metrics": round_metrics,
             "note": (
                 "Toy simulation: one process, two in-memory models, plain weight averaging. "
                 "Not a product FL deployment and not a claim about Mohawk Fabric quality, "
@@ -546,6 +574,10 @@ def main() -> int:
               f"val_bpb {fedavg_metrics['bits_per_byte']:.4f}", flush=True)
 
     elapsed = time.time() - t0
+    train_tokens = len(train_w) * args.seq_len * args.epochs
+    tracemalloc_current, tracemalloc_peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    cuda_peak = torch.cuda.max_memory_allocated() if device.type == "cuda" else 0
     results = {
         "schema": "small-model-metrics/1",
         "experiment": "standalone-tiny-causal-lm",
@@ -559,11 +591,20 @@ def main() -> int:
         ),
         "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "elapsed_seconds": round(elapsed, 1),
+        "throughput": {
+            "centralized_tokens_processed": train_tokens,
+            "centralized_tokens_per_second": round(train_tokens / max(centralized_elapsed, 1e-9), 1),
+            "centralized_updates_per_second": round(train_updates / max(centralized_elapsed, 1e-9), 3),
+            "wall_tokens_per_second": round(train_tokens / max(elapsed, 1e-9), 1),
+            "peak_tracemalloc_mb": round(tracemalloc_peak / 1e6, 1),
+            "peak_cuda_allocated_mb": round(cuda_peak / 1e6, 1) if cuda_peak else 0,
+        },
         "hardware": hardware_info(),
         "environment": {
             "torch": torch.__version__,
             "threads": args.threads,
-            "device": "cpu",
+            "device": str(device),
+            "cuda_available": torch.cuda.is_available(),
         },
         "dataset": {
             "name": "Tiny Shakespeare (char-rnn)",
@@ -596,6 +637,7 @@ def main() -> int:
             "weight_decay": args.weight_decay,
             "batch_size": args.batch_size,
             "epochs": args.epochs,
+            "fedavg_rounds": fedavg_rounds,
             "grad_clip": 1.0,
             "centralized_optimizer_updates": train_updates,
             "time_budget_seconds": args.time_budget,
@@ -607,7 +649,9 @@ def main() -> int:
                 "val": centralized,
                 "val_loss_vs_train_gap_nats": centralized["nats_per_token"]
                 - train_metrics["nats_per_token"],
-            }
+                "per_epoch": centralized_history,
+            },
+            "fedavg_rounds": fedavg_rounds,
         },
         "fedavg": fedavg_block,
         "samples": samples,
