@@ -230,3 +230,24 @@ No throughput/latency/learning-quality claims are made from the tiny fixture;
 the engine check is load/run evidence, not a benchmark. If the real gate cannot
 run its prerequisites, the full Beta gate remains not accepted; the 2D slice is
 not substituted for it.
+
+## 6. Reproducible env setup (clean host)
+
+The real gate's prerequisites are reproducible from the repo:
+
+- `make fl-real-env` — creates `.venv-fl` and installs `requirements-fl.txt`
+  (torch/transformers/peft/sentencepiece/huggingface_hub/safetensors). An
+  existing `/tmp/flvenv312/bin/python` is also accepted via `FL_REAL_PYTHON`.
+- `make fl-llama-build` — clones/checks out llama.cpp at the pinned commit
+  `7f6ead1` and builds `build/bin/llama-server` with the
+  `convert_lora_to_gguf.py` converter (`-DGGML_CUDA=OFF -DGGML_NATIVE=ON
+  -DGGML_OPENMP=ON`). Set `FL_REAL_LLAMA_SRC`/`FL_LLAMA_COMMIT` to override.
+- `make fl-real-env-check` — verifies the FL python deps, the llama build
+  (llama-server + converter), and the checked-in fixture
+  (`tests/fixtures/fl-tiny-llama/`); exits 0/1 without running the gate.
+
+Clean-host prerequisites: `git`, `cmake`, a C++ toolchain, `nproc`, and
+network/disk for the clone/build; the fixture and adapter logic are committed.
+The harness accepts `--venv`/`--llama-src` (or `$FL_REAL_PYTHON`/
+`$FL_REAL_LLAMA_SRC`). `make fl-beta-full` remains outside the default
+CI/verify by design; the env check is the reproducible-setup gate.

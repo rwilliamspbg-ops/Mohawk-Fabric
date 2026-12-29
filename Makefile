@@ -3,8 +3,9 @@ CARGO ?= cargo
 GO ?= go
 FL_REAL_PYTHON ?= $(if $(wildcard .venv-fl/bin/python),.venv-fl/bin/python,$(if $(wildcard /tmp/flvenv312/bin/python),/tmp/flvenv312/bin/python,))
 FL_REAL_LLAMA_SRC ?= /home/ryan/.local/llama/src
+FL_LLAMA_COMMIT ?= 7f6ead1
 
-.PHONY: verify test build lint contract licenses fmt clean two-node failover authz parity phase2 fl-beta fl-beta-real fl-real-env fl-beta-full helm-gateway-check
+.PHONY: verify test build lint contract licenses fmt clean two-node failover authz parity phase2 fl-beta fl-beta-real fl-real-env fl-llama-build fl-real-env-check fl-beta-full helm-gateway-check
 
 verify: lint test contract licenses helm-gateway-check
 
@@ -58,6 +59,14 @@ fl-beta:
 fl-real-env:
 	$(PY) -m venv .venv-fl
 	.venv-fl/bin/python -m pip install -r requirements-fl.txt
+
+fl-llama-build:
+	LLAMA_SRC="$(FL_REAL_LLAMA_SRC)" LLAMA_COMMIT="$(FL_LLAMA_COMMIT)" \
+		$(SH) scripts/fl_llama_build.sh
+
+fl-real-env-check:
+	$(PY) scripts/fl_real_env_check.py --venv "$(or $(FL_REAL_PYTHON),/tmp/flvenv312/bin/python)" \
+		--llama-src "$(FL_REAL_LLAMA_SRC)"
 
 # Full FL Beta gate: the fast 2D harness (fl-beta) plus the real
 # HF/PEFT trainer, Go coordinator, and llama.cpp engine load (fl-beta-real).
