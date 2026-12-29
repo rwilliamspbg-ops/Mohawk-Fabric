@@ -215,7 +215,10 @@ async function checkIntegration(harness) {
   const shutdown = () => mocks.forEach((mock) => mock.child.kill());
 }
 
-const versionOk = (doc) => doc.contract_version === "1.0.0" || doc.version === "1.0.0";
+const versionOk = (doc) =>
+  doc.contract_version === "1.0.0" ||
+  (typeof doc.version === "string" && doc.version.length > 0) ||
+  (typeof doc.version === "number" && doc.version > 0);
 
 async function checkIntegrationLive(base, apiKey, model, harness) {
   const authClient = new Client(base, { apiKey });

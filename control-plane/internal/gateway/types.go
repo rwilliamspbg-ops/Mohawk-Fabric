@@ -27,7 +27,7 @@ import (
 // cannot drift.
 const (
 	ProductName      = "Mohawk Fabric Gateway"
-	Version          = "1.0.0"
+	Version          = "1.0.2"
 	ContractVer      = "1.0.0"
 	DefaultTransport = "ggml-rpc"
 	PluginNote       = "the optional AF_XDP plugin is not required; the core runs without it"

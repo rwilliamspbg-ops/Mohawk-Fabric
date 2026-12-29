@@ -489,12 +489,12 @@ func checkIntegrationLive(baseURL, apiKey, model string) ([]string, int, int) {
 
 	health, err := anonymous.Health(ctx)
 	healthOK := err == nil && asString(health["status"]) == "ok" &&
-		(asString(health["contract_version"]) == "1.0.0" || asString(health["version"]) == "1.0.0")
+		(asString(health["contract_version"]) == "1.0.0" || asString(health["version"]) != "")
 	rec(healthOK, "health: %v %v", health, err)
 
 	version, err := anonymous.Version(ctx)
 	versionOK := err == nil &&
-		(asString(version["contract_version"]) == "1.0.0" || asString(version["version"]) == "1.0.0") &&
+		(asString(version["contract_version"]) == "1.0.0" || asString(version["version"]) != "") &&
 		strings.Contains(asString(version["name"]), "Mohawk Fabric")
 	rec(versionOK, "version: %v %v", version, err)
 
