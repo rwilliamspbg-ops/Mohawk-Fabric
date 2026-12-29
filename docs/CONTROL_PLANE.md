@@ -115,8 +115,13 @@ placement-plan validation.
   control plane reports it as optional/disabled by default.
 - **No production WAN / full-model FL claims.** v1.0 routes to full-model
   replicas on the local/private network. It does not claim WAN routing,
-  sharded execution, or full-model federated learning. FL Beta remains gated
-  by `make fl-beta-full` and its own contract.
+  sharded execution (planning only), or full-model federated learning. FL Beta
+  remains gated by `make fl-beta-full` and its own contract.
+- **Optional mutual TLS.** Both listeners support mTLS via
+  `control-plane/internal/tlscfg` and `security/mtls`: TLS requires a client CA,
+  client certificates are mandatory, and partial configuration fails closed at
+  startup. `make test-mtls-e2e` covers no-cert rejection, valid certs, the
+  Gateway→control-plane https link, and the no-CA startup failure.
 - **No model weights.** The services orchestrate; they do not ship or run
   weights. Integration tests use a fake/stub inference HTTP worker.
 - **Licensing.** Apache-2.0 core, zero AGPL. The optional plugin remains

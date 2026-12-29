@@ -19,7 +19,10 @@ datapath is a separate **AGPL-3.0** plugin.
 
 Included:
 
-- Multi-node inference with tensor split and deterministic placement plans.
+- Multi-node inference with deterministic placement plans. v1.0 executes
+  full-model replicas on one worker; sharded plans are generated and validated
+  but tensor-split **execution** through the Gateway is post-v1.0 (the Phase 2
+  harness runs llama.cpp directly, not through the Gateway).
 - OpenAI-compatible API, Go control plane, GUI, auth/audit, metrics.
 - Contract v1.0.0 and Go/Rust/Python/TypeScript SDK conformance.
 - FL Beta for small models/LoRA adapters on 2–3 LAN clients.

@@ -11,6 +11,7 @@ package gateway
 import (
 	"bytes"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -48,6 +49,7 @@ type Config struct {
 	FederationURL   string        // optional; direct federationd status/metrics proxy
 	FederationToken string        // bearer token for federationd
 	WorkerToken     string        // bearer token sent to inference workers
+	ControlPlaneTLS *tls.Config   // optional mTLS client config for the control plane (https)
 	RequestTimeout  time.Duration // per-inference timeout
 	ProbeInterval   time.Duration // worker health probe interval
 	Logger          *log.Logger

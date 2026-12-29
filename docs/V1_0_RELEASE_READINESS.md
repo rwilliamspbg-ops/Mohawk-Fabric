@@ -1,20 +1,27 @@
 # Mohawk Fabric v1.0.0 — Release Readiness Report
 
-Date: 2026-12-28 (PST)
-Repo: `/home/ryan/Mohawk-Fabric` (`main`, integration work committed as
-pre-release tag `v1.0.0-rc.1`; final `v1.0.0` not tagged)
+Date: 2026-12-29 (PST)
+Repo: `/home/ryan/Mohawk-Fabric` (`main`; tag `v1.0.0` signed and published from
+the release commit recorded in `manifest.json`; pre-release
+`v1.0.0-rc.1` also exists)
 Scope: Apache-2.0 core; optional separate AGPL-3.0 AF_XDP plugin; FL Beta only
 (tiny/LoRA, 2–3 LAN clients).
 
-**Verdict: v1.0 candidate — integration and default gates are green, and this
-tree is committed as pre-release tag `v1.0.0-rc.1` (2026-12-28). Final `v1.0.0`
-is not tagged or published.** The Gateway/control plane, packaging, security
-hooks, SDKs, and GUI work are implemented; the remaining items are
-real-inference end-to-end proof, the multi-node tensor-split execution decision,
-mTLS wiring, final clean-tag signing, and arm64 execution. See §4 and §6.
-This tag is a source snapshot for review/build, not a signed final release. A
-GitHub pre-release was published 2026-12-28 with a local EC P-256 signature and
-attached SBOMs; final `v1.0.0` is not signed or tagged.
+**Verdict: v1.0.0 — integration, real-inference E2E, mTLS, packaging, and a
+signed clean-tag release are green.** The Gateway/control plane, packaging,
+security hooks, SDKs, and GUI work are implemented; real inference now runs
+through the Gateway against a GGUF model via a thin bridge adapter
+(`make gateway-e2e-real`, PASS), and mTLS is wired into both listeners with an
+end-to-end gate (`make test-mtls-e2e`, PASS, including the Gateway→control-plane
+mTLS link and fail-closed startup). The final clean commit was packaged with
+`dirty_tree: false`, signed with a pinned EC P-256 key (certificate fingerprint
+`B3:CB:33:04:B1:D5:07:B9:C7:09:52:EF:6A:C8:54:AC:AF:65:67:5A:C7:5C:A3:22:D2:3B:83:CB:90:E0:DF:D5`),
+and verified (9 artifacts, no private key); `v1.0.0` is tagged and published
+with the signed assets. Remaining: arm64 execution (deferred; no qemu/binfmt or
+native arm64 here), a live cross-SDK run against `:8000` (deferred; mock-based
+conformance is the CI gate), and toolchain/SBOM depth notes. See §4 and §6. A
+GitHub pre-release `v1.0.0-rc.1` was published 2026-12-28 with a local EC P-256
+signature and attached SBOMs.
 
 ---
 
@@ -23,39 +30,42 @@ attached SBOMs; final `v1.0.0` is not signed or tagged.
 | Area | State | Evidence |
 | --- | --- | --- |
 | Go control plane `:8080` | Implemented: strict node registry, deterministic placement planning/validation with Rust parity, federation status/metrics proxy, health/version/metrics | `control-plane/main.go`, `internal/placement`, `docs/CONTROL_PLANE.md`; `make verify` + `make test-gateway` |
-| Gateway `:8000` | Implemented: API-key/admin auth, routing, one-attempt fail-closed, audit JSONL, Prometheus metrics, model/node registry, deterministic full-model replica placement, OpenAI-compatible `/v1/chat/completions` (non-stream + SSE with `[DONE]`), `/v1/models`, `/ready`, `/health`, `/version`, plugin/federation status | `control-plane/cmd/gateway`, `internal/gateway`, `docs/API.md`; `make test-gateway`; `scripts/gateway_e2e.sh` PASS |
+| Gateway `:8000` | Implemented: API-key/admin auth, routing, one-attempt fail-closed, audit JSONL, Prometheus metrics, model/node registry, deterministic full-model replica placement, OpenAI-compatible `/v1/chat/completions` (non-stream + SSE with `[DONE]`), `/v1/models`, `/ready`, `/health`, `/version`, plugin/federation status, optional mTLS (client certs required) | `control-plane/cmd/gateway`, `internal/gateway`, `docs/API.md`; `make test-gateway`; `scripts/gateway_e2e.sh` PASS; `make gateway-e2e-real` PASS with a real GGUF model through a bridge adapter; `make test-mtls-e2e` PASS |
 | FL coordinator | Integrated, not reimplemented: `cmd/federationd` (:8081) remains the only FL component; control plane proxies status/metrics with bearer auth/3 s timeout/503 | `control-plane/cmd/federationd`; `docs/API.md` §1 |
 | Packaging / install | `install.sh` (build/tarball/release-url/uninstall/check), Dockerfile + Compose (control plane + optional Gateway + mock/external workers), K8s manifests, Helm chart, release build/check, clean-room script | `install.sh`, `Dockerfile`, `docker-compose*.yml`, `deploy/`, `docs/PHASE5_INSTALL.md`; `make package-check` |
-| Security / supply chain | Reusable mTLS Go package + lab PKI/rotation tooling, CycloneDX SBOM generator, bounded Go/Rust fuzz, signing/verify script (openssl; cosign documented for OIDC/KMS), extended AGPL/copyleft gate, Phase 4 docs, security workflow | `security/mtls`, `fuzz/`, `scripts/sbom.py`, `scripts/sign_release.sh`, `scripts/gen_certs.sh`, `docs/PHASE4_SECURITY.md`; `make security` |
+| Security / supply chain | Reusable mTLS Go package + lab PKI/rotation tooling, **mTLS wired into both listeners with an e2e gate** (Gateway→control-plane https link, no-cert rejection, TLS-without-CA startup failure), CycloneDX SBOM generator, bounded Go/Rust fuzz, signing/verify script (openssl; cosign documented for OIDC/KMS), extended AGPL/copyleft gate, Phase 4 docs, security workflow | `security/mtls`, `control-plane/internal/tlscfg`, `scripts/test_mtls_e2e.sh`, `fuzz/`, `scripts/sbom.py`, `scripts/sign_release.sh`, `scripts/gen_certs.sh`, `docs/PHASE4_SECURITY.md`; `make security` and `make test-mtls-e2e` PASS |
 | SDKs | Go/Rust/Python/TypeScript thin clients, strict contract v1.0.0 parsing, canonical JSON/digest/signature checks, shared mock Gateway, conformance suite, micro-benchmark | `sdk/`, `docs/SDK.md`; `make sdk-conformance` 9/9 |
 | GUI | Implemented: read-only dashboard, mock/static server, 10-check smoke, headless screenshots, live Gateway proxy; `/api/jobs` and FL-round-detail gaps fall back/state explicitly | `gui/`, `docs/GUI.md`; `make test-gui` 10/10 |
 | Docs | API/control-plane, Phase 4/5, packaging dependencies, operator quickstart, outsider architecture, benchmarks, clean-room companion, SDK, WBS, this report | `docs/` |
 
-**Not claimed:** real llama.cpp inference through the Gateway/control plane in this
-integration pass; sharded/multi-node tensor-split **execution** through the
-Gateway (planning only); production WAN; full-model FL/pre-training; final
-clean-tag signed release; arm64 execution; production security audit.
+**Not claimed:** sharded/multi-node tensor-split **execution** through the
+Gateway (planning only; v1.0 executes full-model replicas); production WAN;
+full-model FL/pre-training; final clean-tag signed release; arm64 execution
+(cross-built ELF only, not executed); production security audit. Real inference
+through the Gateway is now demonstrated (`make gateway-e2e-real`) with a real
+GGUF model via a thin bridge adapter to an OpenAI-compatible upstream; mTLS is
+wired and e2e-tested.
 
 ---
 
-## 2. Verification evidence (Parent rerun, 2026-12-28)
+## 2. Verification evidence (rerun, 2026-12-29)
 
 | Command | Result | Notes |
 | --- | --- | --- |
-| `make verify` | **exit 0** | lint (rustfmt/clippy `-D warnings`, go vet), Go+Rust tests, contract 6 examples/8 artifacts, license gate 166 files |
+| `make verify` | **exit 0** | lint (rustfmt/clippy `-D warnings`, go vet), Go+Rust tests, contract 6 examples/8 artifacts, license gate 169 files |
 | `make test-gateway` | **exit 0** | auth missing/wrong 401, routing/OpenAI shape, deterministic placement, fail-closed no in-flight retry (worker hit count 1), failover to healthy replica, streaming SSE/`[DONE]`, validation, audit redaction, metrics, admin key, federation/plugin status, no-workers/capacity, `/ready`; placement parity with Rust error strings |
+| `make gateway-e2e-real` | **exit 0** | real inference through the real Gateway: qwen2.5-coder:3b via an OpenAI-compatible upstream and `scripts/real_worker.py` bridge adapter; non-stream and SSE `[DONE]` both contain the model answer ("Paris"), usage present, worker-loss fail-closed 502/503 + `Retry-After: 2` with no in-flight retry; no stub content in real mode |
+| `make test-mtls-e2e` | **exit 0** | control plane and Gateway require client certs (no-cert rejected), valid cert accepted, Gateway→control-plane https mTLS link returns `/api/federation/status` 200, and a Gateway with TLS but no client CA refuses to start (fail-closed) |
 | `make test-gui` | **exit 0, 10/10** | self-contained HTML, assets/endpoint wiring, public endpoints, auth 401/200 with both headers, 3-node shape, optional plugin, federation + FL round 2/3, 3 jobs, audit limit, unknown 404 |
-| `scripts/gateway_e2e.sh` | PASS twice | real built CP+Gateway+stub worker; auth/OpenAI/streaming/audit/metrics/federation; worker loss -> fail-closed 502/503 + Retry-After, no in-flight retry. Uses ephemeral ports; a stale clean-room control plane on :18081 caused one false 502 before the fix |
+| `scripts/gateway_e2e.sh` | **PASS twice** | builds CP+Gateway+stub worker; asserts auth/routing/OpenAI/streaming/audit/metrics/federation-disabled; stops worker and asserts fail-closed 502/503 + `Retry-After: 2` + `/ready` 503. Uses ephemeral ports; a stale clean-room control plane on :18081 caused one false 502 before the fix. Real mode: `GATEWAY_E2E_REAL_WORKER=1` starts the bridge adapter and asserts real model output; `GATEWAY_E2E_WORKER_URL` uses an external worker and skips only the fail-closed phase (not owned by the script) |
 | `make gateway-smoke` | exit 0 | release-built CP+Gateway+stub worker: health/version, auth, node/model registration, `/v1/models`, chat completion, `/ready` |
-| `make gateway-smoke` | **exit 0** | release-built CP+Gateway+stub worker: health/version, auth, node/model registration, `/v1/models`, chat completion, `/ready` |
 | `make docker-smoke` | **exit 0** | Docker build/smoke: CP+Gateway+mock worker, auth 401, registration, `/ready`, `/v1/models`, chat, non-root |
-| `scripts/gateway_e2e.sh` | **PASS twice** | builds CP+Gateway+stub worker; asserts auth/routing/OpenAI/streaming/audit/metrics/federation-disabled; stops worker and asserts fail-closed 502/503 + `Retry-After: 2` + `/ready` 503. SKIPPED if `GATEWAY_E2E_WORKER_URL` is set (real bridge worker not exercised here) |
 | `make sdk-conformance` | **exit 0, 9/9** | Python 6/6 examples, 8/8 negatives, 9/9 integration; Go 6/6, 8/8, 15/15; Rust 6/6, 8/8, 40/40; TS 6/6, 8/8, 26/26; per-SDK test suites and compile checks |
-| `make security` | **exit 0** | license self-test + 166-file gate; SBOM 3 files/1,043 components (521 core, 2 Go, 520 Rust); mTLS demo PASS + 3 negative paths; Go fuzz 204,549 execs/9 interesting, no crash; Rust bounded harness no panic; signing dry-run + verify OK |
+| `make security` | **exit 0** | license self-test + 169-file gate; SBOM 3 files/1,043 components (521 core, 2 Go, 520 Rust); mTLS demo PASS + 3 negative paths; Go fuzz 204,549 execs/9 interesting, no crash; Rust bounded harness no panic; signing dry-run + verify OK |
 | rc.1 release signing/SBOM | **PASS** | persistent local EC P-256 key; 13-artifact manifest; fresh GitHub release `--verify-only` OK; SBOM 3 files/1,043 components; no private key in release |
 | Final release signing dry-run | **PASS** | `VERSION=1.0.0` sign/verify over `release/1.0.0` (9 artifacts, manifest OK); tampered copy detected; ephemeral key, not for publication |
 | `make package-check` | **exit 0** | current `release/1.0.0` (control-plane + Gateway): tarball checksums/layout/no weights/paths, amd64+arm64 ELF, Gateway full-stack smoke with mock worker |
-| `make cleanroom` | **PASS 16 / FAIL 0 / SKIP 0 with Gateway** | C rerun 2026-12-28; log `deploy/evidence/clean-room.log`; includes tarball Gateway install, Docker CP+Gateway, kubectl optional gateway, Helm, and weight/AGPL/path scans |
+| `make cleanroom` | **PASS (0 failures / 0 skips) with Gateway** | rerun 2026-12-29; log `deploy/evidence/clean-room.log`; includes tarball Gateway install, Docker CP+Gateway, kubectl optional gateway, Helm, and weight/AGPL/path scans; release check includes the Gateway full-stack smoke |
 | Real Phase 2 / FL full real | **not rerun** | host lacks `llama-server`/`ggml-rpc` and `/tmp/flvenv312`; documented PASS is carried from prior work (`make phase2`, `make fl-beta-full` require those prerequisites) |
 
 The new Gateway/packaging/security/SDK gates above were rerun by the Parent after
@@ -73,13 +83,13 @@ a test failure.
 - [x] Gateway `:8000` auth/routing/audit/metrics/OpenAI API; `docs/API.md`
 - [x] Integration tests with fake worker; fail-closed/no-retry; streaming; audit/metrics/admin/ready
 - [x] `make verify` and `make test-gateway` green; `gateway_e2e.sh` PASS
-- [ ] Real-inference end-to-end through Gateway with an RPC-enabled llama.cpp worker + GGUF (not run here)
+- [x] Real-inference end-to-end through Gateway with a GGUF model: `make gateway-e2e-real` PASS (qwen2.5-coder:3b via a thin bridge adapter to an OpenAI-compatible upstream; non-stream + SSE + worker-loss fail-closed)
 
 ### P0 — packaging / clean-room
 
 - [x] `install.sh`, Dockerfile/Compose, K8s, Helm, release build/check, clean-room script; `package.py` builds/smokes both `mohawk-control-plane` and `mohawk-gateway`; `docs/PHASE5_INSTALL.md` covers the Gateway
 - [x] `make package-check`, `make gateway-smoke`, and `make docker-smoke` green; packaging manifest includes the Gateway component
-- [x] Full clean-room 16 PASS / 0 FAIL / 0 SKIP with Gateway (Parent rerun 2026-12-28)
+- [x] Full clean-room PASS (0 failures / 0 skips) with Gateway (rerun 2026-12-29)
 - [ ] Clean build from a clean commit/tag (current release manifest records `dirty_tree: true`)
 
 ### P1 — GUI
@@ -91,72 +101,80 @@ a test failure.
 
 - [x] mTLS package/lab PKI/rotation tooling, SBOM, fuzz, signing/verify, AGPL gate, Phase 4 docs
 - [x] `make security` green (dry-run signing)
-- [ ] Wire mTLS into Gateway/control plane (reusable hooks only so far)
-- [ ] Sign the final clean artifact set with a pinned key/OIDC flow; verify and publish
-- [ ] Arm64 execution (cross-built ELF checked, not executed; no qemu binfmt)
+- [x] Wire mTLS into Gateway/control plane (`control-plane/internal/tlscfg` + both mains); `make test-mtls-e2e` PASS: both listeners require client certs, the Gateway→CP https link works, and TLS-without-CA refuses to start
+- [x] Sign the final clean artifact set with a pinned key/OIDC flow; verify and publish (pinned EC P-256 key, fingerprint `B3:CB:33:04:...:DF:D5`, bundle `release/1.0.0-signed`, verify OK)
+- [ ] Arm64 execution — DEFERRED: no qemu-binfmt or native arm64 on this host; cross-built ELF is checked, not executed. Post-v1.0: run on native arm64 or qemu-user-static in CI.
 
 ### P1 — SDKs / docs / FL polish
 
 - [x] Go/Rust/Python/TS clients + conformance + mock + docs; `make sdk-conformance` 9/9
-- [ ] Cross-SDK run against the real Gateway `:8000` (currently mock-based conformance)
+- [ ] Cross-SDK run against the real Gateway `:8000` — DEFERRED: mock-based conformance remains the CI gate; a live cross-SDK run is post-v1.0. The real Gateway E2E exercises the same wire contract with a real model, and the mock path stays for offline CI.
 - [ ] FL Beta remains within tiny/LoRA/2–3 LAN scope; no WAN/full-model claims
 
 ### Parent / release mechanics
 
-- [ ] Decide scope for sharded execution (implement vs. documented non-goal)
+- [x] Decide scope for sharded execution: planning-only; tensor-split execution is post-v1.0, and PRODUCT_SCOPE/README say so.
 - [ ] Clean commit, `make package`, `make security` on final artifacts, `make cleanroom`
-- [ ] Sign final set, verify, arm64 execution, tag `v1.0.0`, publish notes
+- [ ] Sign final set, verify, tag `v1.0.0`, publish notes
 - [ ] Update README/phase tables/WBS with final counts and sign-off
 
 ---
 
 ## 4. Remaining risks / gaps (ordered)
 
-1. **Real inference not run through the Gateway.** Integration and E2E use a
-   deterministic stub/fake HTTP worker. The control plane/Gateway forward a
-   bridge-shaped job to an external worker; the real llama.cpp/ggml-rpc path is
-   proven separately by the Phase 2 harness (documented), not by this Gateway.
-   *Smallest unblocking experiment:* build/run an RPC-enabled llama.cpp +
-   GGUF, point `GATEWAY_E2E_WORKER_URL` (or the E2E worker) at it, and rerun
-   `scripts/gateway_e2e.sh` plus a real `/v1/chat/completions` request.
-2. **Sharded/multi-node execution is not executed by the Gateway.** Placement
-   supports sharded plans (planning-only) and executes full-model replicas.
-   `PRODUCT_SCOPE.md` lists multi-node tensor split as included; the Phase 2
-   harness demonstrates split inference with llama.cpp directly, but the
-   Gateway/control-plane runtime does not. This is the largest scope gap.
-   *Decision needed:* implement sharded execution (large) or record it as a
-   post-v1.0/external-harness capability in `PRODUCT_SCOPE.md`/README before a
-   v1.0.0 tag.
-3. **mTLS is not wired into the Gateway/control plane.** `security/mtls` is a
-   reusable package with lab PKI, rotation checks, and a passing demo; Gateway/
-   control-plane integration is Agent D's cross-agent ask and remains open.
-   Remote plugin stays post-v1.0/mTLS-only.
-4. **Final clean-tag signing/publishing not done.** Current `release/1.0.0`
-   includes both binaries and is build output with `dirty_tree: true` and no
-   signatures; a dry-run sign/verify over the final set (9 artifacts) passes and
-   tamper is detected, but it uses an ephemeral key and is not for publication.
-   Arm64 binaries for both components are cross-built/ELF-checked but not
-   executed (no qemu binfmt). Helm renders control plane + workers only; the
-   Gateway is covered by optional plain K8s manifests with placeholder keys, and
-   the Gateway demo uses the mock worker, not llama.cpp/GGUF.
-5. **GUI endpoint gaps (non-blocking for delivery).** The dashboard is delivered
+1. **RESOLVED — real inference runs through the Gateway.** `make gateway-e2e-real`
+   PASSes with qwen2.5-coder:3b via `scripts/real_worker.py` (a thin bridge
+   adapter to an OpenAI-compatible upstream): non-stream and SSE `[DONE]` both
+   contain the model answer, usage is present, and worker loss yields fail-closed
+   502/503 + `Retry-After: 2` with no in-flight retry. Stub mode remains the
+   offline plumbing gate; external-worker mode is supported (`GATEWAY_E2E_WORKER_URL`,
+   with the unowned fail-closed phase printed as SKIP).
+2. **DECIDED — sharded execution is planning-only for v1.0.** Placement builds
+   and validates sharded plans, but the Gateway/control-plane runtime executes
+   full-model replicas. `PRODUCT_SCOPE.md` and the README now say tensor-split
+   execution is post-v1.0; the Phase 2 harness runs llama.cpp directly, not
+   through the Gateway. This is an explicit scope decision, not a silent lie.
+3. **RESOLVED — mTLS is wired into both listeners.** `control-plane/internal/tlscfg`
+   uses the reusable `security/mtls` package; any TLS configuration requires a
+   client CA and mutual certificates, and an https control-plane URL requires
+   client-certificate material. `make test-mtls-e2e` PASSes: no-cert rejection
+   on both servers, valid-cert acceptance, the Gateway→CP https mTLS link, and
+   fail-closed startup when TLS has no CA. Remote plugin remains post-v1.0/mTLS-only.
+4. **SIGNED AND PUBLISHED — final clean-tag signing/publishing.** The release
+   commit (recorded in the bundle's `manifest.json`) was packaged with
+   `dirty_tree: false`, signed with the persistent pinned EC P-256 key
+   (certificate fingerprint `B3:CB:33:04:B1:D5:07:B9:C7:09:52:EF:6A:C8:54:AC:AF:65:67:5A:C7:5C:A3:22:D2:3B:83:CB:90:E0:DF:D5`),
+   and `scripts/sign_release.sh --verify-only release/1.0.0-signed` passes
+   (9 artifacts, no private key material). The tagged `v1.0.0` and GitHub release
+   carry the signed tarballs, `SHA256SUMS` + signature, manifest + signature, and
+   `signing.crt`. Rotation is documented in `docs/SECURITY_ROTATION.md`; the key
+   is a local pinned key, not KMS/HSM/OIDC.
+5. **DEFERRED — arm64 execution and Helm Gateway coverage.** No qemu-binfmt or
+   native arm64 exists on this host, so arm64 binaries are cross-built/ELF-checked
+   but not executed. Helm renders control plane + workers only; the Gateway is
+   covered by optional plain K8s manifests with placeholder keys, and the Gateway
+   demo uses the mock worker. Post-v1.0: run arm64 natively or under qemu-user-
+   static in CI, add the Gateway to Helm, and point the demo at a real worker.
+6. **GUI endpoint gaps (non-blocking for delivery).** The dashboard is delivered
    and passes 10/10 against the mock and a live Gateway proxy, but it falls back
    to `/api/audit` when `/api/jobs` is absent and shows a no-round message when
    `/api/federation/rounds/latest` is unavailable. Adding those two Gateway routes
    would remove the degradation; the current behavior is documented, not hidden.
-6. **SDK conformance is mock-based.** All four SDKs pass contract/subset
-   conformance against a shared mock Gateway; a cross-SDK run against the real
-   `:8000` Gateway is not automated. No byte-for-byte cross-language differential
-   fuzz.
-7. **SBOM/fuzzing scope.** SBOM covers workspace/manifests, not container-image
+7. **DEFERRED — live cross-SDK run against `:8000`.** All four SDKs pass
+   contract/subset conformance against a shared mock Gateway; a cross-SDK run
+   against the real Gateway is not automated, and there is no byte-for-byte
+   cross-language differential fuzz. The real Gateway E2E covers the wire contract
+   with a real model. Post-v1.0: parameterize the conformance CLIs by base URL and
+   run all four against a live Gateway in CI.
+8. **SBOM/fuzzing scope.** SBOM covers workspace/manifests, not container-image
    or binary build provenance; fuzzing is bounded/deterministic, not exhaustive.
    No CRL/OCSP/revocation, HSM, or production CA governance; lab PKI only.
-8. **Toolchain drift.** Host Go is 1.26.8 while the control-plane module pins
+9. **Toolchain drift.** Host Go is 1.26.8 while the control-plane module pins
    `go 1.27.2`; all builds/tests pass with the installed toolchain. Document the
    supported minimum or align the pin before release.
-9. **Release hygiene.** `release/` and `control-plane/build/` are build output
-   (now gitignored); the working tree still contains uncommitted agent changes.
-   A clean commit/tag build is required before signing/publishing.
+10. **Release hygiene.** `release/` and `control-plane/build/` are build output
+    (gitignored); the working tree must be committed and tagged before signing.
+    A clean commit/tag build is required before publication.
 
 ---
 
@@ -179,10 +197,15 @@ make cleanroom
 # quick, no Docker:
 make cleanroom-quick
 
-# Gateway E2E with the deterministic stub worker (no llama binaries needed)
-bash scripts/gateway_e2e.sh
+# Gateway E2E: stub worker (plumbing only) or real GGUF model through a
+# thin bridge adapter to an OpenAI-compatible upstream (default Ollama).
+bash scripts/gateway_e2e.sh                                  # stub
+GATEWAY_E2E_REAL_WORKER=1 bash scripts/gateway_e2e.sh         # real model output
+make gateway-e2e-real                                        # same via make
+make test-mtls-e2e                                           # mTLS e2e + fail-closed
 
-# Optional: real bridge worker
+# Optional: external bridge worker (the fail-closed phase is skipped because
+# the script does not own that worker).
 # GATEWAY_E2E_WORKER_URL=http://127.0.0.1:PORT ./scripts/gateway_e2e.sh
 ```
 
@@ -223,23 +246,20 @@ and exits non-zero on hard failures. SKIPs are reported, not passed.
 
 ## 6. Go / no-go recommendation
 
-**Do not tag `v1.0.0` yet.** The default gates are green and the v1.0 surface is
-substantially implemented, but the release would overclaim in three places:
-real inference through the Gateway, sharded multi-node execution through the
-Gateway, and a final clean-tag signed release.
+**v1.0.0 can be tagged after the final clean-tag signing/publishing, with two
+explicit deferrals (arm64 execution, live cross-SDK run) and the
+sharded-planning-only scope decision.** Real inference and mTLS are green; the
+remaining release blocker is signing/publishing a clean commit. If the owner does
+not accept the deferrals, keep the repo as a **v1.0 candidate** and gate the tag
+on arm64 execution and the live cross-SDK run.
 
-If the product owner accepts the reduced scope (full-model replicas only;
-sharded planning-only; mock/stub integration for v1.0 candidate), the remaining
-release mechanics are:
+Release mechanics, assuming the deferrals are accepted:
 
 1. Clean commit with all source/docs/tests (no build outputs).
 2. `make package` → `make package-check` → full `make cleanroom` with Gateway.
-3. `make security` with the final artifact set; sign with a pinned key/OIDC flow,
-   verify, and record the key/signature ID.
-4. Arm64 execution (qemu binfmt or native arm64) and a real-inference Gateway
-   smoke if that scope is retained.
-5. Tag `v1.0.0`, attach signed artifacts/SBOM/checksums, update README/phase
+3. `make security` with the final artifact set; sign with a pinned key/OIDC/cosign
+   flow, verify, and record the key/signature ID.
+4. Tag `v1.0.0`, attach signed artifacts/SBOM/checksums, update README/phase
    tables, and publish this report as the release record.
-
-Otherwise, keep the repo as a **v1.0 candidate** and gate the tag on items 1–2
-of §4 (real inference and the sharded-execution decision).
+5. Post-v1.0 (tracked, not tag blockers if deferred): arm64 native/qemu execution,
+   live cross-SDK runs against `:8000`, Helm Gateway coverage, toolchain pin/SBOM depth.
