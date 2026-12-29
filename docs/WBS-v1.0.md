@@ -267,7 +267,7 @@ output, sample usage snippets, open risks, cross-agent needs.
       exit 0; default 2/2 no Gateway, enabled 3/3 + Secret/Job
 - [x] v1.0.2 clean commit, package, clean-room, security, sign/verify/tag/publish
       (`release/1.0.2-signed`, manifest `dirty_tree: false`)
-- [x] Post-v1.0.2 fixes on `main` (`b2bd931`): Gateway SSE `Flush`/incremental
+- [x] Post-v1.0.2 fixes on `main` (`6e57194`): Gateway SSE `Flush`/incremental
       streaming regression, SDK live harness port preflight/`require_alive`/
       version assertion, license content-aware exemption + self-test, GUI live
       33/33 + fallback 9/9, CI Helm v3.16.3/setup-go/permissions, docs alignment

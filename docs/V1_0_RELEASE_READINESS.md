@@ -69,7 +69,7 @@ upstream; mTLS is wired and e2e-tested.
 | `make verify` | **exit 0** | lint (rustfmt/clippy `-D warnings`, go vet), Go+Rust tests, contract 6 examples/8 artifacts, license gate 176 files |
 | `make test-gateway` | **exit 0** | auth missing/wrong 401, routing/OpenAI shape, deterministic placement, fail-closed no in-flight retry (worker hit count 1), failover to healthy replica, streaming SSE/`[DONE]` incl. `TestGatewayStreamsIncrementally` (`statusRecorder.Flush` delegation), validation, audit redaction, metrics, admin key, federation/plugin status, no-workers/capacity, `/ready`; placement parity with Rust error strings |
 | `make two-node` | **exit 0** | rerun 2026-12-29: `stories15M-q4_0`, two RPC workers, 4/3 layer split (7 layers), content/usage present; log `/tmp/two-node-run.log` |
-| Post-v1.0.2 fixes (`b2bd931`) | **exit 0 / PASS** | Gateway `statusRecorder.Flush` + incremental streaming regression; SDK live harness port preflight/`require_alive`/version==VERSION; license content-aware exemption self-test (a manifest naming AGPL without a "not bundled" marker is scanned); CI Helm v3.16.3/setup-go/permissions; docs alignment |
+| Post-v1.0.2 fixes (`6e57194`) | **exit 0 / PASS** | Gateway `statusRecorder.Flush` + incremental streaming regression; SDK live harness port preflight/`require_alive`/version==VERSION; license content-aware exemption self-test (a manifest naming AGPL without a "not bundled" marker is scanned); CI Helm v3.16.3/setup-go/permissions; docs alignment |
 | `make gateway-e2e-real` | **exit 0** | real inference through the real Gateway: qwen2.5-coder:3b via an OpenAI-compatible upstream and `scripts/real_worker.py` bridge adapter; non-stream and SSE `[DONE]` both contain the model answer ("Paris"), usage present, worker-loss fail-closed 502/503 + `Retry-After: 2` with no in-flight retry; no stub content in real mode |
 | `make test-mtls-e2e` | **exit 0** | control plane and Gateway require client certs (no-cert rejected), valid cert accepted, Gateway→control-plane https mTLS link returns `/api/federation/status` 200, and a Gateway with TLS but no client CA refuses to start (fail-closed) |
 | `make test-gui` | **exit 0, 10/10** | self-contained HTML, assets/endpoint wiring, public endpoints, auth 401/200 with both headers, 3-node shape, optional plugin, federation + FL round 2/3, 3 jobs, audit limit, unknown 404 |
@@ -149,8 +149,8 @@ harness scope limitation, not a test failure.
 
 - [x] Decide scope for sharded execution: planning-only; tensor-split execution is post-v1.0, and PRODUCT_SCOPE/README say so.
 - [x] v1.0.2 clean commit, `make package`, `make security` on final artifacts, `make cleanroom`, sign/verify/tag/publish (manifest `dirty_tree: false`)
-- [x] Post-v1.0.2 fixes (`b2bd931`) verified: Gateway SSE Flush/incremental streaming regression; SDK harness preflight/version assertion; license content-aware exemption/self-test; GUI live 33/33 + fallback 9/9; CI Helm v3.16.3/setup-go/permissions; docs alignment
-- [ ] Helm fix `d38e21d` clean package/sign/tag/publish for the v1.0.3 candidate (working tree clean at `d38e21d`; no v1.0.3 artifacts yet)
+- [x] Post-v1.0.2 fixes (`6e57194`) verified: Gateway SSE Flush/incremental streaming regression; SDK harness preflight/version assertion; license content-aware exemption/self-test; GUI live 33/33 + fallback 9/9; CI Helm v3.16.3/setup-go/permissions; docs alignment
+- [ ] Helm fix `d38e21d` clean package/sign/tag/publish for v1.0.3 (clean commit `6e57194` + final docs commit; clean `make package`/`package-check`/`docker-smoke`/`gateway-smoke`/`cleanroom` and `make fl-beta-full` re-running; v1.0.3 not released)
 - [x] Update README/phase tables/WBS with v1.0.2 counts and v1.0.3 candidate state; FL full real gate rerun 6/6 (445 PASS lines)
 
 ---
@@ -231,7 +231,7 @@ harness scope limitation, not a test failure.
    health/version checks accept the Gateway's release `version` (the Gateway
    exposes `version`, not `contract_version`), while mock checks stay strict.
    The harness also refuses in-use ports, requires each process to stay alive,
-   and asserts the Gateway version equals `VERSION` (`b2bd931`), so it fails
+   and asserts the Gateway version equals `VERSION` (`6e57194`), so it fails
    fast instead of testing a foreign/stale service.
 8. **RESOLVED — FL Beta full real gate rerun (`make fl-beta-full`).** With
    `/tmp/flvenv312` (Python 3.14, torch 2.16.0+cpu, transformers 5.27.1,
