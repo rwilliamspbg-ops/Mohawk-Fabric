@@ -4,9 +4,9 @@ GO ?= go
 FL_REAL_PYTHON ?= $(if $(wildcard .venv-fl/bin/python),.venv-fl/bin/python,$(if $(wildcard /tmp/flvenv312/bin/python),/tmp/flvenv312/bin/python,))
 FL_REAL_LLAMA_SRC ?= /home/ryan/.local/llama/src
 
-.PHONY: verify test build lint contract licenses fmt clean two-node failover authz parity phase2 fl-beta fl-real-env fl-beta-full
+.PHONY: verify test build lint contract licenses fmt clean two-node failover authz parity phase2 fl-beta fl-real-env fl-beta-full helm-gateway-check
 
-verify: lint test contract licenses
+verify: lint test contract licenses helm-gateway-check
 
 test:
 	cd control-plane && $(GO) test ./...
@@ -26,6 +26,9 @@ contract:
 
 licenses:
 	$(PY) scripts/check_core_licenses.py
+
+helm-gateway-check:
+	@bash scripts/helm_gateway_check.sh
 
 fmt:
 	$(CARGO) fmt --all --check

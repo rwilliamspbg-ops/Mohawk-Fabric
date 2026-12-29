@@ -4,8 +4,10 @@
 # uses the mock worker (deterministic OpenAI-shaped stub, no weights). Set
 # workers.image.repository to a real llama.cpp server image for a real cluster.
 #
-# Gateway is disabled by default because its image/config contract is owned by
-# another workstream. Enable only after that contract is published.
+# The Gateway is included when enabled: the core image (both binaries) with
+# MF_SERVICE=gateway, a placeholder secret (replace before use), and a one-shot
+# worker registration Job. It stays disabled by default so the default install
+# has no keys or registration step.
 
 name: mohawk-fabric
 replicaCountControlPlane: 1
@@ -14,7 +16,7 @@ replicaCountWorkers: 3
 controlPlane:
   image:
     repository: mohawk-fabric-control-plane
-    tag: "1.0.0"
+    tag: "1.0.2"
     pullPolicy: IfNotPresent
   addr: "0.0.0.0:8080"
   service:
@@ -31,7 +33,7 @@ controlPlane:
 workers:
   image:
     repository: mohawk-fabric-mock-worker
-    tag: "1.0.0"
+    tag: "1.0.2"
     pullPolicy: IfNotPresent
   addr: "0.0.0.0:9000"
   model: "mock-local"
@@ -47,14 +49,24 @@ workers:
       memory: 256Mi
 
 gateway:
+  # Installed only when enabled. The core image contains both binaries;
+  # MF_SERVICE=gateway selects the Gateway. The chart also renders a
+  # placeholder secret and a one-shot registration Job when enabled.
   enabled: false
+  replicaCount: 1
   image:
-    repository: mohawk-fabric-gateway
-    tag: "1.0.0"
+    # Core image (control plane + Gateway); not a standalone gateway image.
+    repository: mohawk-fabric-control-plane
+    tag: "1.0.2"
     pullPolicy: IfNotPresent
   addr: "0.0.0.0:8000"
   service:
+    type: ClusterIP
     port: 8000
+  # Placeholder keys: replace before use (or use ExternalSecret/SealedSecret).
+  # Both must be at least 16 characters.
+  apiKey: "replace-me-with-a-long-client-key-0001"
+  adminKey: "replace-me-with-an-admin-key-0002"
   resources:
     requests:
       cpu: 50m

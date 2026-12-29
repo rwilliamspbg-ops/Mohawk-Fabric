@@ -382,11 +382,16 @@ def main() -> int:
 
         helm = shutil.which("helm")
         if helm:
-            rendered = log.run([helm, "template", "mohawk", "deploy/helm/mohawk-fabric", "--namespace", "mohawk-fabric"], cwd=REPO)
-            if rendered.returncode != 0:
-                log.fail("helm template failed")
+            gw = log.run(["bash", "scripts/helm_gateway_check.sh"], cwd=REPO)
+            if gw.returncode == 0:
+                log.ok(
+                    "helm template + Helm Gateway coverage (default 2/2; "
+                    "enabled 3/3 + Secret/Job; core image/MF_SERVICE/secret/probes)"
+                )
+            elif gw.returncode == 77:
+                log.skip("helm not installed; Helm Gateway coverage not run")
             else:
-                log.ok("helm template rendered the chart")
+                log.fail("Helm Gateway coverage failed")
         else:
             log.skip("helm not installed; Helm chart not rendered here")
 
