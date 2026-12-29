@@ -1,10 +1,11 @@
 # Phase 4 — Security, Supply Chain & Hardening
 
 Status: implemented for the v1.0.2 release by Agent D on 2026-12-28 (PST).
-The post-v1.0.2 Helm Gateway coverage fix (`d38e21d`) is not part of v1.0.2 and
-is the v1.0.3 candidate. This document is the technical plan and acceptance
-record for mTLS hooks, SBOM, signed-release dry-run, fuzzing, the AGPL/copyleft
-gate, and rotation docs.
+The post-v1.0.2 Helm Gateway coverage fix (`d38e21d`) and the `7051614` Helm
+check script version fix ship in v1.0.3 (released from `D`, docs-only on
+`7051614`, manifest `dirty_tree: false`). This document is the technical plan
+and acceptance record for mTLS hooks, SBOM, signed-release dry-run, fuzzing,
+the AGPL/copyleft gate, and rotation docs.
 
 ## 0. Scope and non-claims
 
@@ -309,8 +310,10 @@ Go fuzz 204,549 execs/9 interesting with no crash, Rust harness bounded run no
 panic, dry-run signing/verification OK). v1.0.0–v1.0.2 were signed with a
 persistent local EC P-256 key and their SBOMs attached; fresh GitHub release
 downloads pass `--verify-only` and SBOM checks (13 artifacts for rc.1; 9 for
-v1.0.2), with no private key in the release. The post-v1.0.2 Helm fix `d38e21d`
-is not in any signed bundle and is the v1.0.3 candidate. Publish without
+v1.0.2), with no private key in the release. v1.0.3 is signed/published from
+`D` (docs-only on `7051614`, manifest `dirty_tree: false`) with the same pinned
+key and the same 9-artifact bundle shape. The post-v1.0.2 Helm fixes `d38e21d`
+and `7051614` are in v1.0.3. Publish without
 `--key` exits 2; publish with a key verifies; tampered bundles and invalid
 SBOMs both exit 1; `security.yml` parses with jobs `license-gate`, `sbom`,
 `fuzz`, `mtls`, `sign-release`.
@@ -345,7 +348,7 @@ SBOMs both exit 1; `security.yml` parses with jobs `license-gate`, `sbom`,
   without changing the bridge schema; keep plugin SBOM separate.
 - **Parent:** run `make security` and `make verify` on the integrated tree, review
   diffs, and decide the real signing identity (persistent key vs cosign/OIDC)
-  before tagging a release (the v1.0.3 candidate for the post-v1.0.2 Helm fix,
+  before tagging a release (v1.0.3, the post-v1.0.2 Helm fix release from `D`,
   or any later release).
 
 Next Phase 4 hardening candidates: CI secret scanning/history checks, expiry

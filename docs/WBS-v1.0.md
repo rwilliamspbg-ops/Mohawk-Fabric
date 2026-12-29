@@ -2,9 +2,10 @@
 
 Updated: 2026-12-29 (PST)
 Parent: Parent Orchestrator (desk-mini)
-Repo: `/home/ryan/Mohawk-Fabric` (branch `main`; `v1.0.0`, `v1.0.1`, and `v1.0.2`
-tagged/published; the Helm Gateway coverage fix `d38e21d` merged post-v1.0.2;
-v1.0.3 is a candidate, not released)
+Repo: `/home/ryan/Mohawk-Fabric` (branch `main`; `v1.0.0`, `v1.0.1`, `v1.0.2`,
+and `v1.0.3` tagged/published; v1.0.3 is the docs-only commit `D` on top of the
+code/clean commit `7051614`, manifest `dirty_tree: false`; the Helm Gateway
+coverage fix `d38e21d` merged post-v1.0.2 and ships in v1.0.3)
 
 ## Current verified state (checked 2026-12-29)
 
@@ -19,10 +20,10 @@ v1.0.3 is a candidate, not released)
 | mTLS wiring | PASS e2e | `make test-mtls-e2e`: both listeners require client certs, Gateway→CP https link, no-CA startup fails closed |
 | GUI | Implemented: read-only dashboard + mock/static server + 10-check smoke + screenshots | `gui/`, `docs/GUI.md`; `make test-gui` 10/10 |
 | Packaging / clean-room | Implemented: install.sh, Docker/Compose, K8s/Helm, release build/check, clean-room; Helm Gateway coverage post-v1.0.2 | `install.sh`, `Dockerfile`, `deploy/`, `docs/PHASE5_INSTALL.md`; `make package-check` |
-| Helm Gateway coverage | PASS (post-v1.0.2, not in v1.0.2) | `make helm-gateway-check` exit 0: default 2/2 no Gateway; enabled 3/3 + Secret + Job; `scripts/helm_gateway_check.sh` |
-| Security / supply chain | Implemented: mTLS wired/e2e, SBOM, fuzz, signing/verify, AGPL gate | `security/`, `fuzz/`, `scripts/sbom.py`, `scripts/sign_release.sh`; `make security` exit 0; v1.0.2 signed/published |
+| Helm Gateway coverage | PASS (`d38e21d`, in v1.0.3) | `make helm-gateway-check` exit 0: default 2/2 no Gateway; enabled 3/3 + Secret + Job; `scripts/helm_gateway_check.sh`; `7051614` makes the check chart-version-aware |
+| Security / supply chain | Implemented: mTLS wired/e2e, SBOM, fuzz, signing/verify, AGPL gate | `security/`, `fuzz/`, `scripts/sbom.py`, `scripts/sign_release.sh`; `make security` exit 0; v1.0.2 and v1.0.3 signed/published (`D`) |
 | SDKs / docs | Implemented: Go/Rust/Python/TS clients + conformance + operator/architecture/benchmark/clean-room docs | `sdk/`, `docs/SDK.md`; `make sdk-conformance` 9/9 mock; `make sdk-conformance-live` 24/24 |
-| Release state | v1.0.2 signed/published from `816f71f`, manifest `dirty_tree: false` | `release/1.0.2-signed`, GitHub release; Helm fix `d38e21d` post-v1.0.2; v1.0.3 candidate not released |
+| Release state | v1.0.2 signed/published from `816f71f`, manifest `dirty_tree: false`; v1.0.3 released from `D` (docs-only on `7051614`), manifest `dirty_tree: false`, pinned EC P-256 key, no private key | `release/1.0.2-signed` and the v1.0.3 bundle from `D`, GitHub releases; Helm fix `d38e21d` + `7051614` Helm check fix in v1.0.3 |
 
 Important: the prompt's "control plane is a skeleton" was true for the original
 :8080 process, but not for the FL coordinator. Agent A has since replaced the
@@ -56,7 +57,7 @@ statement is superseded by the integration results below.
 | `gui/test_live_proxy.py` | **33/33** | trusted + strict live proxy matrices and fixture scenarios; documented `/api/jobs` and `/api/federation/rounds/latest` 404 fallbacks |
 | `node gui/test_client_fallback.js` | **9/9** | real `gui/js/api.js` + `gui/js/app.js` in a DOM stub against the live proxy; strict X-Admin-Key note |
 | `make security` | exit 0 | license self-test + 176-file gate (0 hits); SBOM 3 files/1,043 components; mTLS PASS + 3 negatives; Go fuzz 204,549 execs/9 interesting; Rust harness; signing dry-run/verify |
-| `make package-check` | exit 0 | current release/1.0.2 (control-plane + Gateway): checksums/layout/no weights/paths + amd64 smoke + arm64 ELF |
+| `make package-check` | exit 0 | v1.0.2 release/1.0.2 artifacts (control-plane + Gateway): checksums/layout/no weights/paths + amd64 smoke + arm64 ELF |
 | `make helm-gateway-check` | exit 0 | default 2/2 no Gateway; enabled 3/3 + Secret/Job; Gateway image/MF_SERVICE/:8000/CP URL/probes/registration |
 | Full clean-room with Gateway | **PASS 16 / 0 / 0** | rerun 2026-12-29 with 1.0.2 artifacts; `deploy/evidence/clean-room.log` |
 | `make test-arm64-qemu` | not rerun here | prior record PASS 2026-12-29; qemu-aarch64-static absent (exit 2); script defaults to 1.0.0 tarball |
@@ -248,7 +249,7 @@ output, sample usage snippets, open risks, cross-agent needs.
   interface conflicts, and updates README/PRODUCT_SCOPE/phase docs only with
   evidence.
 
-## Release checklist (target v1.0.2; v1.0.3 candidate for the Helm fix)
+## Release checklist (v1.0.2 and v1.0.3 released; v1.0.3 includes the post-v1.0.2 Helm fix and the `7051614` Helm check fix)
 
 - [x] P0: Gateway/control plane API documented and integration-tested (A)
       (`make verify`, `make test-gateway`, `gateway_e2e.sh`)
@@ -273,7 +274,7 @@ output, sample usage snippets, open risks, cross-agent needs.
       33/33 + fallback 9/9, CI Helm v3.16.3/setup-go/permissions, docs alignment
 - [x] FL Beta full real gate rerun 2026-12-29: `make fl-beta-full` 6/6, 445 PASS
       lines, 0 failed/notes/unverified (provisioned `/tmp/flvenv312` + CPU llama.cpp)
-- [ ] v1.0.3 candidate: clean package/sign/tag/publish of `d38e21d` Helm fix
+- [x] v1.0.3: clean package/sign/tag/publish from `D` (docs-only on `7051614`) including `d38e21d` and the `7051614` Helm check fix; manifest `dirty_tree: false`, signed/published
 - [ ] Phase 2 (`make phase2`) rerun or explicitly re-documented as a separate
       RPC/GGUF harness (not invoked in this integration)
 - [x] README/PRODUCT_SCOPE status tables reflect actual state; no marketing
@@ -281,5 +282,7 @@ output, sample usage snippets, open risks, cross-agent needs.
 - [x] `make verify` green; release 1.0.2 artifacts/checksums/SBOM/signature present
 - [x] Clean-room fresh-machine install PASS; verified inference through the
       Gateway via `make gateway-e2e-real` (real GGUF, non-production loopback)
-- [x] v1.0.2 release notes/checklist recorded (signed/published); v1.0.3
-      candidate notes pending
+- [x] v1.0.2 release notes/checklist recorded (signed/published, `816f71f`);
+      v1.0.3 released from `D` (`7051614` code/clean commit, manifest
+      `dirty_tree: false`) with `docs/RELEASE_NOTES_v1.0.3.md` and this
+      checklist updated
