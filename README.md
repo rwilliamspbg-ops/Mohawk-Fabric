@@ -613,11 +613,11 @@ Helm Gateway coverage fix merged post-v1.0.2 in `d38e21d`.
   on top of the code/clean commit `7051614`) are signed/published, with manifest
   `dirty_tree: false`. The Helm fix `d38e21d` is included in v1.0.3 together
   with the `7051614` Helm check script fix.
-- **v1.0.4 candidate (cleanup wave):** the GUI routes, §8 hardening CI,
+- **v1.0.4 (cleanup wave, pending clean download verify):** the GUI routes, §8 hardening CI,
   toolchain/SBOM provenance, and arm64 qemu PASS are implemented; the parent
-  packages/signs/tags/publishes v1.0.4 after the final gates (this README
-  predates v1.0.4 publication; the clean download verify/URL are filled in the
-  v1.0.4 release notes after publishing).
+  packages/signs/tags/publishes v1.0.4 after the final gates. Release commit/tag:
+  `<parent to fill>` (the manifest records the docs-only release-state commit;
+  the clean download verify/URL are filled after publishing).
 
 ### Post-publication clean download verify
 
