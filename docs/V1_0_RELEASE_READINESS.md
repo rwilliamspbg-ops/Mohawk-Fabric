@@ -21,8 +21,9 @@ was packaged with `dirty_tree: false`, signed with the pinned EC P-256 key
 (fingerprint `B3:CB:33:04:...:DF:D5`), and published with 9 signed artifacts;
 v1.0.1 re-signs the fixed tree with the same key, and v1.0.2 re-signs with the
 same key using the fixed signing default (VERSION resolved from the release
-VERSION file, so no 0.1.0 mislabel). Remaining: Helm Gateway coverage, native
-arm64 hardware, and toolchain/SBOM depth notes. See §4 and §6. A GitHub
+VERSION file, so no 0.1.0 mislabel). Remaining: native
+arm64 hardware, and toolchain/SBOM depth notes. Helm Gateway coverage is
+resolved (chart templates + cleanroom check; see item 5). See §4 and §6. A GitHub
 pre-release `v1.0.0-rc.1` was published 2026-12-28 with a local EC P-256
 signature and attached SBOMs.
 
@@ -68,7 +69,7 @@ wired and e2e-tested.
 | rc.1 release signing/SBOM | **PASS** | persistent local EC P-256 key; 13-artifact manifest; fresh GitHub release `--verify-only` OK; SBOM 3 files/1,043 components; no private key in release |
 | Final release signing dry-run | **PASS** | `VERSION=1.0.0` sign/verify over `release/1.0.0` (9 artifacts, manifest OK); tampered copy detected; ephemeral key, not for publication |
 | `make package-check` | **exit 0** | current `release/1.0.0` (control-plane + Gateway): tarball checksums/layout/no weights/paths, amd64+arm64 ELF, Gateway full-stack smoke with mock worker |
-| `make cleanroom` | **PASS (0 failures / 0 skips) with Gateway** | rerun 2026-12-29; log `deploy/evidence/clean-room.log`; includes tarball Gateway install, Docker CP+Gateway, kubectl optional gateway, Helm, and weight/AGPL/path scans; release check includes the Gateway full-stack smoke |
+| `make cleanroom` | **PASS (0 failures / 0 skips) with Gateway** | rerun 2026-12-29; log `deploy/evidence/clean-room.log`; includes tarball Gateway install, Docker CP+Gateway, kubectl optional gateway, Helm (default 2/2 and enabled 3/3 + Secret/Job), and weight/AGPL/path scans; release check includes the Gateway full-stack smoke |
 | Real Phase 2 / FL full real | **not rerun** | host lacks `llama-server`/`ggml-rpc` and `/tmp/flvenv312`; documented PASS is carried from prior work (`make phase2`, `make fl-beta-full` require those prerequisites) |
 
 The new Gateway/packaging/security/SDK gates above were rerun by the Parent after
@@ -106,7 +107,7 @@ a test failure.
 - [x] `make security` green (dry-run signing)
 - [x] Wire mTLS into Gateway/control plane (`control-plane/internal/tlscfg` + both mains); `make test-mtls-e2e` PASS: both listeners require client certs, the Gateway→CP https link works, and TLS-without-CA refuses to start
 - [x] Sign the final clean artifact set with a pinned key/OIDC flow; verify and publish (pinned EC P-256 key, fingerprint `B3:CB:33:04:...:DF:D5`, bundle `release/1.0.0-signed`, verify OK)
-- [x] Arm64 execution via qemu-user — PASS 2026-12-29 (`make test-arm64-qemu`): released arm64 CP+Gateway run, `/ready` 200, chat completion with usage; native hardware not run. Helm Gateway coverage remains separate.
+- [x] Arm64 execution via qemu-user — PASS 2026-12-29 (`make test-arm64-qemu`): released arm64 CP+Gateway run, `/ready` 200, chat completion with usage; native hardware not run. Helm Gateway coverage is resolved in this change (see item 5).
 
 ### P1 — SDKs / docs / FL polish
 
@@ -163,10 +164,15 @@ a test failure.
    200, full chat completion with usage). Validated 2026-12-29, after the
    v1.0.0 tag; released artifacts unchanged. Native arm64 hardware is still not
    run here.
-   **Still deferred — Helm Gateway coverage.** Helm renders control plane +
-   workers only; the Gateway is covered by optional plain K8s manifests with
-   placeholder keys, and the Gateway demo uses the mock worker. Post-v1.0: add
-   the Gateway to Helm and point the demo at a real worker.
+   **RESOLVED (post-v1.0.2, this change) — Helm Gateway coverage.** The chart
+   now renders the Gateway when `gateway.enabled=true`: the core image with
+   MF_SERVICE=gateway (:8000), a placeholder secret (replace before use or use
+   an ExternalSecret/SealedSecret), and a one-shot registration Job that
+   registers the mock worker. The default remains control plane + workers.
+   `scripts/helm_gateway_check.sh` (and the cleanroom) assert the default
+   2/2 and the enabled 3/3 + Secret/Job, including the core image, CP URL,
+   secret refs, probes, and registration endpoints. `make helm-gateway-check`
+   passes. The optional plain manifests remain an alternative.
 6. **GUI endpoint gaps (non-blocking for delivery).** The dashboard is delivered
    and passes 10/10 against the mock and a live Gateway proxy, but it falls back
    to `/api/audit` when `/api/jobs` is absent and shows a no-round message when
@@ -270,10 +276,9 @@ and exits non-zero on hard failures. SKIPs are reported, not passed.
 ## 6. Go / no-go recommendation
 
 **v1.0.2 is the current release: packaged, signed, and published with the
-signing-script default fix.** One explicit deferral remains (Helm Gateway
-coverage) plus the sharded-planning-only scope decision. Real inference, mTLS,
-arm64 qemu execution, and live SDK conformance are green. If Helm Gateway
-coverage is retained as a release blocker, gate the next tag on it.
+signing-script default fix.** The sharded-planning-only scope decision remains;
+Helm Gateway coverage is resolved (post-v1.0.2, this change). Real inference,
+mTLS, arm64 qemu execution, and live SDK conformance are green.
 
 Release mechanics, assuming the deferrals are accepted:
 
@@ -283,5 +288,5 @@ Release mechanics, assuming the deferrals are accepted:
    flow, verify, and record the key/signature ID.
 4. Tag `v1.0.0`, attach signed artifacts/SBOM/checksums, update README/phase
    tables, and publish this report as the release record.
-5. Post-v1.0 (tracked, not tag blockers if deferred): Helm Gateway coverage,
-   native arm64 hardware validation, and toolchain pin/SBOM depth.
+5. Post-v1.0 (tracked, not tag blockers if deferred): native arm64 hardware
+   validation, and toolchain pin/SBOM depth.

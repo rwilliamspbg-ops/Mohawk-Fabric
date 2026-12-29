@@ -184,8 +184,8 @@ kubectl apply -f deploy/k8s/optional/
 
 The default set excludes the Gateway. The mock workers are the deterministic
 stub from `40-deployment-workers.yaml` (external in real deployments, no
-weights). Helm has no Gateway template; use the optional plain manifests for
-the Gateway, or extend the chart when its contract is finalized.
+weights). The Helm chart includes the Gateway when `gateway.enabled=true`
+(see 3.2); the optional plain manifests above also cover it.
 
 ### 3.2 Helm
 
@@ -194,14 +194,22 @@ helm lint deploy/helm/mohawk-fabric
 helm template mohawk deploy/helm/mohawk-fabric --namespace mohawk-fabric
 helm upgrade --install mohawk deploy/helm/mohawk-fabric \
   --namespace mohawk-fabric --create-namespace \
-  --set controlPlane.image.tag=1.0.0 \
+  --set controlPlane.image.tag=1.0.2 \
   --set workers.image.repository=<your-worker-repo> --set workers.image.tag=<pinned>
 ```
 
-Defaults: 1 control plane, 3 workers, `gateway.enabled=false` (the Helm chart
-renders the control plane and workers; the optional plain manifests under
-`deploy/k8s/optional/` cover the Gateway), resource requests/limits set,
-non-root and read-only root filesystems, topology spread across hostnames.
+To include the Gateway and registration Job, add `--set gateway.enabled=true`
+(after replacing the placeholder keys or using an ExternalSecret/SealedSecret);
+`helm template ... --set gateway.enabled=true` renders the Gateway, Secret, and
+Job for inspection. The optional plain manifests under `deploy/k8s/optional/`
+remain an alternative.
+
+Defaults: 1 control plane, 3 workers, `gateway.enabled=false`. With
+`gateway.enabled=true` the chart also renders the Gateway (:8000, core image
+with MF_SERVICE=gateway), a placeholder secret (replace before use or use an
+ExternalSecret/SealedSecret), and a one-shot registration Job that registers
+the mock worker. Resource requests/limits set, non-root and read-only root
+filesystems, topology spread across hostnames.
 
 ---
 

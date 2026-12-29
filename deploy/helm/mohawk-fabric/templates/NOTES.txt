@@ -3,6 +3,15 @@ Mohawk Fabric {{ .Chart.Version }} — Apache-2.0 core control plane + workers.
 Installed resources:
   - {{ include "mohawk-fabric.fullname" . }}-control-plane (Deployment + Service, :8080)
   - {{ include "mohawk-fabric.fullname" . }}-workers (Deployment + Service, :9000)
+{{- if .Values.gateway.enabled }}
+  - {{ include "mohawk-fabric.fullname" . }}-gateway (Deployment + Service, :8000; core image with MF_SERVICE=gateway)
+  - {{ include "mohawk-fabric.fullname" . }}-gateway-secrets (Secret; replace api_key/admin_key before use; >= 16 chars)
+  - {{ include "mohawk-fabric.fullname" . }}-register-worker (Job; registers the mock worker into the Gateway)
+{{- else }}
+  Gateway is not installed by default. Set --set gateway.enabled=true to install
+  the Gateway (core image + MF_SERVICE=gateway), its placeholder secret, and
+  the one-shot worker registration Job.
+{{- end }}
 
 Quick check:
   kubectl -n {{ .Release.Namespace }} get pods,services
@@ -15,5 +24,6 @@ Notes:
     worker (no model weights). Replace it with a pinned llama.cpp server image
     for real inference.
   * The AF_XDP plugin is AGPL-3.0, separate, optional, and is not bundled.
-  * Gateway is not installed by this chart; its image/config contract is owned
-    by another workstream (see docs/PHASE5_INSTALL.md).
+  * With gateway.enabled=true, replace the placeholder gateway keys before use
+    (or use an ExternalSecret/SealedSecret); the registration Job registers the
+    mock worker into the Gateway.
