@@ -63,14 +63,14 @@ KMS/HSM, or native arm64 hardware claim is made.
 - Clean download verify: **PASS** — 13 release assets downloaded to a clean
   directory; `sha256sum -c SHA256SUMS` all OK; `scripts/sign_release.sh
   --verify-only` exit 0 (9 signed artifacts, version 1.0.5, commit
-  `<release commit>`, `dirty_tree: false`); no private key. GitHub release URL:
+  `d866540a533b28438d6779139adf6b0a65636cc8`, `dirty_tree: false, 3 build artifacts); no private key. GitHub release URL:
   https://github.com/rwilliamspbg-ops/Mohawk-Fabric/releases/tag/v1.0.5
 
 ## Sign-off
 
-- Release commit: `<release commit>` (v1.0.5 VERSION-bump commit; the packaging
-  manifest records `<release commit>`, `dirty_tree: false`).
-- Tagged/published: v1.0.5 at `<release commit>`, GitHub release
+- Release commit: `d866540a533b28438d6779139adf6b0a65636cc8` (v1.0.5 VERSION-bump commit; the packaging
+  manifest records `d866540a533b28438d6779139adf6b0a65636cc8`, `dirty_tree: false`).
+- Tagged/published: v1.0.5 at `d866540a533b28438d6779139adf6b0a65636cc8`, GitHub release
   https://github.com/rwilliamspbg-ops/Mohawk-Fabric/releases/tag/v1.0.5
   (after `git tag -a v1.0.5` + push + GitHub release + clean download verify).
 - Signer: pinned EC P-256 key, fingerprint above; no private key in the bundle.
