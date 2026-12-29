@@ -30,7 +30,7 @@
 > orchestration harness remains 14/14, 0 failed, 2 notes. FL Beta is accepted for
 > its Beta scope (tiny/LoRA, 2-3 LAN clients, localhost/token, no WAN/plugin/full-model).
 >
-> **v1.0 candidate (2026-12-29).** The Go control plane (`:8080`) and Gateway
+> **v1.0.1 (2026-12-29).** The Go control plane (`:8080`) and Gateway
 > (`:8000`) are implemented with API-key auth, routing, audit, metrics, node
 > registry, deterministic placement, and OpenAI-compatible
 > `/v1/chat/completions`. `make test-gateway` passes with a fake worker, and
@@ -40,18 +40,19 @@
 > when the worker is lost. Sharded plans are generated and validated, but
 > tensor-split **execution** through the Gateway is post-v1.0 (planning-only).
 > Packaging includes `install.sh`, Docker/Compose, K8s/Helm, release artifacts,
-> and a clean-room check (latest count in
-> [docs/PHASE5_INSTALL.md](docs/PHASE5_INSTALL.md)); SBOM, mTLS hooks, fuzzing,
-> and a signing/verify path are implemented (`make security`). mTLS wiring into
-> the Gateway/control plane and the final clean-tag signed release are the
-> remaining release steps. Go/Rust/Python/TS SDKs pass conformance
-> (`make sdk-conformance`, 9/9). See
+> and a clean-room check; SBOM, mTLS, fuzzing, and signing/verify are implemented
+> (`make security`), and mTLS is wired into both listeners (`make test-mtls-e2e`).
+> v1.0.0 is tagged and published; v1.0.1 packages the `/v1/models` zero-created
+> fix (the Rust SDK rejected the zero timestamp) plus the post-release live
+> SDK/arm64 validation tooling. Go/Rust/Python/TS SDKs pass conformance
+> (`make sdk-conformance`, 9/9 mock; `make sdk-conformance-live`, 24/24 core
+> checks against a real Gateway). See
 > [docs/V1_0_RELEASE_READINESS.md](docs/V1_0_RELEASE_READINESS.md) for the
 > checklist and remaining risks. These are functional gates, not benchmarks:
-> no production WAN, full-model FL, or clean-tag signed-release claim is made
-> yet. A pre-release GitHub release and tag, `v1.0.0-rc.1`, were published
-> 2026-12-28 with a local EC P-256 signature and attached SBOMs (not
-> KMS/HSM); final `v1.0.0` is not tagged or published.
+> no production WAN, full-model FL, sharded-execution, or clean-tag claim is
+> made beyond the signed v1.0.0/v1.0.1 artifacts. A pre-release GitHub release
+> and tag, `v1.0.0-rc.1`, was published 2026-12-28 with a local EC P-256
+> signature and attached SBOMs (not KMS/HSM).
 
 ### 60-second walkthrough
 
@@ -233,8 +234,8 @@ See [docs/PHASE3_FL_CONTRACT.md](docs/PHASE3_FL_CONTRACT.md) and
 | 1 | Import Ghostlink/Proto, core/contract/CI, plugin boundary | Complete for import/contract |
 | 2 | 2-node split, failover, authz, single-node parity | Verified by separate gate; not in default CI |
 | 3 | FL Beta acceptance; plugin optional and measured | Full real gate PASS; Beta accepted (Beta scope) |
-| 4 | mTLS, focused Lean proofs, fuzzing, SBOM, signed releases | Partial: mTLS hooks, SBOM, fuzz, signing/verify dry-run; Lean proofs not started; final clean-tag signing pending |
-| 5 | Clean-room install and v1.0.0 | Candidate: install.sh, Docker/Compose, K8s/Helm, release artifacts, clean-room; final tag/signature pending |
+| 4 | mTLS, focused Lean proofs, fuzzing, SBOM, signed releases | Complete for v1.0.0/v1.0.1: mTLS, SBOM, fuzz, signing/verify; Lean proofs not started |
+| 5 | Clean-room install and v1.0.x | v1.0.0/v1.0.1: install.sh, Docker/Compose, K8s/Helm, signed release artifacts, clean-room PASS |
 
 ```mermaid
 flowchart LR
@@ -262,7 +263,7 @@ check that can run without those assets.
 | `sdk/` | Go/Rust/Python/TypeScript clients and conformance suite |
 | `security/`, `fuzz/` | mTLS package/lab PKI, SBOM/signing/license scripts, fuzz harnesses |
 | `deploy/`, `Dockerfile`, `docker-compose*.yml`, `install.sh` | Packaging, install, clean-room, K8s/Helm, release build/check |
-| `release/` | Build output for v1.0.0 artifacts (gitignored; not source) |
+| `release/` | Build output for v1.0.0/v1.0.1 artifacts (gitignored; not source) |
 | `crates/mohawk-fabric-core/` | Rust core library: contract types, deterministic placement-plan validation, transport trait |
 | `crates/ghostlink-core/`, `crates/ghost-link/` | Imported Ghostlink engine crates (MIT), pinned at `f024f9d` |
 | `control-plane/internal/flagg/` | Imported Sovereign-Mohawk-Proto MultiKrum (Apache-2.0), pinned at `3446834` |

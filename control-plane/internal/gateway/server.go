@@ -1501,10 +1501,17 @@ func (s *Server) handleOpenAIModels(w http.ResponseWriter, r *http.Request) {
 	sort.Slice(models, func(i, j int) bool { return models[i].ModelID < models[j].ModelID })
 	data := make([]any, 0, len(models))
 	for _, model := range models {
+		created := model.CreatedAt.Unix()
+		if created <= 0 {
+			// A zero CreatedAt (e.g. a model loaded from a models.json without
+			// created_at) is not a valid Unix timestamp; emit the load time so
+			// clients with strict timestamp parsing (e.g. the Rust SDK) accept it.
+			created = time.Now().Unix()
+		}
 		data = append(data, map[string]any{
 			"id":       model.ModelID,
 			"object":   "model",
-			"created":  model.CreatedAt.Unix(),
+			"created":  created,
 			"owned_by": "mohawk",
 		})
 	}

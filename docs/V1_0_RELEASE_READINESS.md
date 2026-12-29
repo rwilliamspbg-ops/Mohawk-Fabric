@@ -1,27 +1,28 @@
-# Mohawk Fabric v1.0.0 — Release Readiness Report
+# Mohawk Fabric v1.0.1 — Release Readiness Report
 
 Date: 2026-12-29 (PST)
-Repo: `/home/ryan/Mohawk-Fabric` (`main`; tag `v1.0.0` signed and published from
-the release commit recorded in `manifest.json`; pre-release
-`v1.0.0-rc.1` also exists)
+Repo: `/home/ryan/Mohawk-Fabric` (`main`; `v1.0.0` signed and published, and
+`v1.0.1` packages the `/v1/models` fix and is signed/published from the v1.0.1
+release commit recorded in its `manifest.json`; pre-release `v1.0.0-rc.1` also
+exists)
 Scope: Apache-2.0 core; optional separate AGPL-3.0 AF_XDP plugin; FL Beta only
 (tiny/LoRA, 2–3 LAN clients).
 
-**Verdict: v1.0.0 — integration, real-inference E2E, mTLS, packaging, and a
-signed clean-tag release are green.** The Gateway/control plane, packaging,
-security hooks, SDKs, and GUI work are implemented; real inference now runs
-through the Gateway against a GGUF model via a thin bridge adapter
-(`make gateway-e2e-real`, PASS), and mTLS is wired into both listeners with an
-end-to-end gate (`make test-mtls-e2e`, PASS, including the Gateway→control-plane
-mTLS link and fail-closed startup). The final clean commit was packaged with
-`dirty_tree: false`, signed with a pinned EC P-256 key (certificate fingerprint
-`B3:CB:33:04:B1:D5:07:B9:C7:09:52:EF:6A:C8:54:AC:AF:65:67:5A:C7:5C:A3:22:D2:3B:83:CB:90:E0:DF:D5`),
-and verified (9 artifacts, no private key); `v1.0.0` is tagged and published
-with the signed assets. Remaining: arm64 execution (deferred; no qemu/binfmt or
-native arm64 here), a live cross-SDK run against `:8000` (deferred; mock-based
-conformance is the CI gate), and toolchain/SBOM depth notes. See §4 and §6. A
-GitHub pre-release `v1.0.0-rc.1` was published 2026-12-28 with a local EC P-256
-signature and attached SBOMs.
+**Verdict: v1.0.1 — patch release with the `/v1/models` fix; integration,
+real-inference E2E, mTLS, packaging, arm64 qemu execution, and live SDK
+conformance are green.** The Gateway/control plane, packaging, security hooks,
+SDKs, and GUI work are implemented; real inference now runs through the Gateway
+against a GGUF model via a thin bridge adapter (`make gateway-e2e-real`, PASS),
+mTLS is wired into both listeners (`make test-mtls-e2e`, PASS, including the
+Gateway→control-plane mTLS link and fail-closed startup), arm64 binaries execute
+under qemu-user (`make test-arm64-qemu`), and all four SDK suites run against a
+real Gateway (`make sdk-conformance-live`, 24/24 core checks; mock 9/9). v1.0.0
+was packaged with `dirty_tree: false`, signed with the pinned EC P-256 key
+(fingerprint `B3:CB:33:04:...:DF:D5`), and published with 9 signed artifacts;
+v1.0.1 re-signs the fixed tree with the same key. Remaining: Helm Gateway
+coverage, native arm64 hardware, and toolchain/SBOM depth notes. See §4 and §6.
+A GitHub pre-release `v1.0.0-rc.1` was published 2026-12-28 with a local EC
+P-256 signature and attached SBOMs.
 
 ---
 
@@ -103,7 +104,7 @@ a test failure.
 - [x] `make security` green (dry-run signing)
 - [x] Wire mTLS into Gateway/control plane (`control-plane/internal/tlscfg` + both mains); `make test-mtls-e2e` PASS: both listeners require client certs, the Gateway→CP https link works, and TLS-without-CA refuses to start
 - [x] Sign the final clean artifact set with a pinned key/OIDC flow; verify and publish (pinned EC P-256 key, fingerprint `B3:CB:33:04:...:DF:D5`, bundle `release/1.0.0-signed`, verify OK)
-- [ ] Arm64 execution — DEFERRED: no qemu-binfmt or native arm64 on this host; cross-built ELF is checked, not executed. Post-v1.0: run on native arm64 or qemu-user-static in CI.
+- [x] Arm64 execution via qemu-user — PASS 2026-12-29 (`make test-arm64-qemu`): released arm64 CP+Gateway run, `/ready` 200, chat completion with usage; native hardware not run. Helm Gateway coverage remains separate.
 
 ### P1 — SDKs / docs / FL polish
 
@@ -148,24 +149,39 @@ a test failure.
    (9 artifacts, no private key material). The tagged `v1.0.0` and GitHub release
    carry the signed tarballs, `SHA256SUMS` + signature, manifest + signature, and
    `signing.crt`. Rotation is documented in `docs/SECURITY_ROTATION.md`; the key
-   is a local pinned key, not KMS/HSM/OIDC.
-5. **DEFERRED — arm64 execution and Helm Gateway coverage.** No qemu-binfmt or
-   native arm64 exists on this host, so arm64 binaries are cross-built/ELF-checked
-   but not executed. Helm renders control plane + workers only; the Gateway is
-   covered by optional plain K8s manifests with placeholder keys, and the Gateway
-   demo uses the mock worker. Post-v1.0: run arm64 natively or under qemu-user-
-   static in CI, add the Gateway to Helm, and point the demo at a real worker.
+   is a local pinned key, not KMS/HSM/OIDC. v1.0.1 was re-signed with the same
+   pinned key after the `/v1/models` fix; its bundle is `release/1.0.1-signed`
+   (commit/dirty flag recorded in its manifest), and the v1.0.0 bundle remains
+   available.
+5. **RESOLVED (post-release) — arm64 execution via qemu-user.** `make
+   test-arm64-qemu` runs the released arm64 control plane + Gateway under
+   qemu-aarch64 with a mock worker; it PASSes (both binaries execute, `/ready`
+   200, full chat completion with usage). Validated 2026-12-29, after the
+   v1.0.0 tag; released artifacts unchanged. Native arm64 hardware is still not
+   run here.
+   **Still deferred — Helm Gateway coverage.** Helm renders control plane +
+   workers only; the Gateway is covered by optional plain K8s manifests with
+   placeholder keys, and the Gateway demo uses the mock worker. Post-v1.0: add
+   the Gateway to Helm and point the demo at a real worker.
 6. **GUI endpoint gaps (non-blocking for delivery).** The dashboard is delivered
    and passes 10/10 against the mock and a live Gateway proxy, but it falls back
    to `/api/audit` when `/api/jobs` is absent and shows a no-round message when
    `/api/federation/rounds/latest` is unavailable. Adding those two Gateway routes
    would remove the degradation; the current behavior is documented, not hidden.
-7. **DEFERRED — live cross-SDK run against `:8000`.** All four SDKs pass
-   contract/subset conformance against a shared mock Gateway; a cross-SDK run
-   against the real Gateway is not automated, and there is no byte-for-byte
-   cross-language differential fuzz. The real Gateway E2E covers the wire contract
-   with a real model. Post-v1.0: parameterize the conformance CLIs by base URL and
-   run all four against a live Gateway in CI.
+7. **DONE — live SDK conformance mode (`make sdk-conformance-live`).** All four
+   SDK suites (manifest, examples, negatives, integration) run against a real
+   control plane + Gateway + worker built from source; integration covers
+   health/version/models/chat/stream parity/anonymous 401. 2026-12-29: 24/24
+   integration checks (6/6 per SDK), exit 0; the mock suite is 9/9 with
+   15/15 integration for Go/Rust/TS and 9/9 for Python. Live mode covers the
+   core integration path; mock-only fault injection (503/no-retry, optional 404s)
+   stays in the mock suite, and the Gateway fail-closed path is covered by
+   `make gateway-e2e-real`. The live run exposed a real Gateway bug:
+   `/v1/models` emitted `created: -62135596800` (zero time) for models loaded
+   without `created_at`, which the Rust SDK's u64 parser rejected. Fixed in
+   `control-plane/internal/gateway/server.go` with regression test
+   `TestOpenAIModelsZeroCreatedUsesNow`; `make test-gateway` passes. Fixed and
+   shipped in v1.0.1 (this release, signed/published); v1.0.0 predates the fix.
 8. **SBOM/fuzzing scope.** SBOM covers workspace/manifests, not container-image
    or binary build provenance; fuzzing is bounded/deterministic, not exhaustive.
    No CRL/OCSP/revocation, HSM, or production CA governance; lab PKI only.
@@ -246,12 +262,11 @@ and exits non-zero on hard failures. SKIPs are reported, not passed.
 
 ## 6. Go / no-go recommendation
 
-**v1.0.0 can be tagged after the final clean-tag signing/publishing, with two
-explicit deferrals (arm64 execution, live cross-SDK run) and the
-sharded-planning-only scope decision.** Real inference and mTLS are green; the
-remaining release blocker is signing/publishing a clean commit. If the owner does
-not accept the deferrals, keep the repo as a **v1.0 candidate** and gate the tag
-on arm64 execution and the live cross-SDK run.
+**v1.0.1 is the current release: packaged, signed, and published with the
+`/v1/models` fix.** One explicit deferral remains (Helm Gateway coverage) plus
+the sharded-planning-only scope decision. Real inference, mTLS, arm64 qemu
+execution, and live SDK conformance are green. If Helm Gateway coverage is
+retained as a release blocker, gate the next tag on it.
 
 Release mechanics, assuming the deferrals are accepted:
 
@@ -261,5 +276,5 @@ Release mechanics, assuming the deferrals are accepted:
    flow, verify, and record the key/signature ID.
 4. Tag `v1.0.0`, attach signed artifacts/SBOM/checksums, update README/phase
    tables, and publish this report as the release record.
-5. Post-v1.0 (tracked, not tag blockers if deferred): arm64 native/qemu execution,
-   live cross-SDK runs against `:8000`, Helm Gateway coverage, toolchain pin/SBOM depth.
+5. Post-v1.0 (tracked, not tag blockers if deferred): Helm Gateway coverage,
+   native arm64 hardware validation, and toolchain pin/SBOM depth.

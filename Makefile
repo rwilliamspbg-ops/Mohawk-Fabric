@@ -173,6 +173,13 @@ run-gateway:
 sdk-conformance:
 	$(PY) sdk/conformance/run.py --root $(CURDIR)
 
+# Live Gateway mode: the same four SDK suites (manifest/examples/negatives plus
+# integration) with integration checks against a real control plane + Gateway +
+# worker. Mock-only fault injection stays in the mock path; see
+# scripts/sdk_conformance_live.sh.
+sdk-conformance-live:
+	@bash scripts/sdk_conformance_live.sh
+
 # Controlled mock loopback micro-benchmark. Not a product benchmark.
 bench-smoke:
 	$(PY) sdk/bench/smoke.py --requests 20
@@ -203,6 +210,12 @@ gui-dev:
 # --browser needs Python Playwright + Chromium for the render/screenshot).
 test-gui:
 	@$(PY) gui/smoke_test.py
+
+# Execute the released linux/arm64 control plane + Gateway under qemu-user.
+# Requires qemu-user-static (or set QEMU_AARCH64=/path/to/qemu-aarch64-static).
+# The arm64 binaries are static Go binaries; the mock worker is native amd64.
+test-arm64-qemu:
+	@bash scripts/test_arm64_qemu.sh
 
 # --- Agent C: Gateway packaging smoke ---------------------------------------
 # Build both binaries (control plane + Gateway) and run the full path with the
