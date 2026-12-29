@@ -1,25 +1,27 @@
 # Mohawk Fabric v1.0.0 — Release Readiness Report
 
 Date: 2026-12-29 (PST)
-Repo: `/home/ryan/Mohawk-Fabric` (`main`; pre-release tag `v1.0.0-rc.1` exists;
-final `v1.0.0` not tagged/signed)
+Repo: `/home/ryan/Mohawk-Fabric` (`main`; tag `v1.0.0` signed and published from
+the release commit `44992225952be360db82f2db234de5c828b9bb44`; pre-release
+`v1.0.0-rc.1` also exists)
 Scope: Apache-2.0 core; optional separate AGPL-3.0 AF_XDP plugin; FL Beta only
 (tiny/LoRA, 2–3 LAN clients).
 
-**Verdict: v1.0 candidate — integration, real-inference E2E, and mTLS wiring
-are green; this tree is committed as pre-release tag `v1.0.0-rc.1` (2026-12-28).
-Final `v1.0.0` is not tagged or published.** The Gateway/control plane,
-packaging, security hooks, SDKs, and GUI work are implemented; real inference
-now runs through the Gateway against a GGUF model via a thin bridge adapter
+**Verdict: v1.0.0 — integration, real-inference E2E, mTLS, packaging, and a
+signed clean-tag release are green.** The Gateway/control plane, packaging,
+security hooks, SDKs, and GUI work are implemented; real inference now runs
+through the Gateway against a GGUF model via a thin bridge adapter
 (`make gateway-e2e-real`, PASS), and mTLS is wired into both listeners with an
 end-to-end gate (`make test-mtls-e2e`, PASS, including the Gateway→control-plane
-mTLS link and fail-closed startup). Remaining release work is the final
-clean-tag signing/publishing, arm64 execution (no qemu/binfmt or native arm64
-here), a live cross-SDK run against `:8000` (currently mock-based), and
-toolchain/SBOM depth notes. See §4 and §6. This tag is a source snapshot for
-review/build, not a signed final release. A GitHub pre-release was published
-2026-12-28 with a local EC P-256 signature and attached SBOMs; final `v1.0.0`
-is not signed or tagged.
+mTLS link and fail-closed startup). The final clean commit was packaged with
+`dirty_tree: false`, signed with a pinned EC P-256 key (certificate fingerprint
+`B3:CB:33:04:B1:D5:07:B9:C7:09:52:EF:6A:C8:54:AC:AF:65:67:5A:C7:5C:A3:22:D2:3B:83:CB:90:E0:DF:D5`),
+and verified (9 artifacts, no private key); `v1.0.0` is tagged and published
+with the signed assets. Remaining: arm64 execution (deferred; no qemu/binfmt or
+native arm64 here), a live cross-SDK run against `:8000` (deferred; mock-based
+conformance is the CI gate), and toolchain/SBOM depth notes. See §4 and §6. A
+GitHub pre-release `v1.0.0-rc.1` was published 2026-12-28 with a local EC P-256
+signature and attached SBOMs.
 
 ---
 
@@ -100,7 +102,7 @@ a test failure.
 - [x] mTLS package/lab PKI/rotation tooling, SBOM, fuzz, signing/verify, AGPL gate, Phase 4 docs
 - [x] `make security` green (dry-run signing)
 - [x] Wire mTLS into Gateway/control plane (`control-plane/internal/tlscfg` + both mains); `make test-mtls-e2e` PASS: both listeners require client certs, the Gateway→CP https link works, and TLS-without-CA refuses to start
-- [ ] Sign the final clean artifact set with a pinned key/OIDC flow; verify and publish
+- [x] Sign the final clean artifact set with a pinned key/OIDC flow; verify and publish (pinned EC P-256 key, fingerprint `B3:CB:33:04:...:DF:D5`, bundle `release/1.0.0-signed`, verify OK)
 - [ ] Arm64 execution — DEFERRED: no qemu-binfmt or native arm64 on this host; cross-built ELF is checked, not executed. Post-v1.0: run on native arm64 or qemu-user-static in CI.
 
 ### P1 — SDKs / docs / FL polish
@@ -138,12 +140,15 @@ a test failure.
    client-certificate material. `make test-mtls-e2e` PASSes: no-cert rejection
    on both servers, valid-cert acceptance, the Gateway→CP https mTLS link, and
    fail-closed startup when TLS has no CA. Remote plugin remains post-v1.0/mTLS-only.
-4. **OPEN — final clean-tag signing/publishing.** Current `release/1.0.0` is build
-   output with `dirty_tree: true` and no signatures; the dry-run sign/verify over
-   the final set passes and tamper is detected, but it uses an ephemeral key and
-   is not for publication. The final steps are: clean commit → `make package` →
-   `make security` on the final set → sign with a pinned key or OIDC/cosign →
-   verify → tag `v1.0.0` → publish notes/SBOM/checksums.
+4. **SIGNED AND PUBLISHED — final clean-tag signing/publishing.** The release
+   commit `44992225952be360db82f2db234de5c828b9bb44` was packaged with
+   `dirty_tree: false`, signed with the persistent pinned EC P-256 key
+   (certificate fingerprint `B3:CB:33:04:B1:D5:07:B9:C7:09:52:EF:6A:C8:54:AC:AF:65:67:5A:C7:5C:A3:22:D2:3B:83:CB:90:E0:DF:D5`),
+   and `scripts/sign_release.sh --verify-only release/1.0.0-signed` passes
+   (9 artifacts, no private key material). The tagged `v1.0.0` and GitHub release
+   carry the signed tarballs, `SHA256SUMS` + signature, manifest + signature, and
+   `signing.crt`. Rotation is documented in `docs/SECURITY_ROTATION.md`; the key
+   is a local pinned key, not KMS/HSM/OIDC.
 5. **DEFERRED — arm64 execution and Helm Gateway coverage.** No qemu-binfmt or
    native arm64 exists on this host, so arm64 binaries are cross-built/ELF-checked
    but not executed. Helm renders control plane + workers only; the Gateway is
