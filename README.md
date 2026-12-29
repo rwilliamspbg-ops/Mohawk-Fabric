@@ -613,11 +613,14 @@ Helm Gateway coverage fix merged post-v1.0.2 in `d38e21d`.
   on top of the code/clean commit `7051614`) are signed/published, with manifest
   `dirty_tree: false`. The Helm fix `d38e21d` is included in v1.0.3 together
   with the `7051614` Helm check script fix.
-- **v1.0.4 (cleanup wave, pending clean download verify):** the GUI routes, §8 hardening CI,
-  toolchain/SBOM provenance, and arm64 qemu PASS are implemented; the parent
-  packages/signs/tags/publishes v1.0.4 after the final gates. Release commit/tag:
-  `<parent to fill>` (the manifest records the docs-only release-state commit;
-  the clean download verify/URL are filled after publishing).
+- **v1.0.4 (cleanup wave, released):** the GUI routes, §8 hardening CI,
+  toolchain/SBOM provenance, and arm64 qemu PASS are implemented; v1.0.4 is
+  packaged/signed/tagged/published from commit `816c572` (VERSION 1.0.4;
+  manifest `dirty_tree: false`, 9 signed artifacts, no private key) with the
+  clean download verify PASS (13 assets, sha256sum -c OK,
+  `sign_release.sh --verify-only` OK, manifest `1.0.4`/`816c572`/`false`/9
+  signed artifacts). GitHub release URL:
+  https://github.com/rwilliamspbg-ops/Mohawk-Fabric/releases/tag/v1.0.4
 
 ### Post-publication clean download verify
 

@@ -76,17 +76,20 @@ through the Gateway, KMS/HSM, or native arm64 hardware claim is made.
   the manifest/cert, no private key.
 - Verify: `scripts/sign_release.sh --verify-only release/1.0.4-signed`
   (SHA256SUMS, both signatures, manifest chain, per-artifact digests).
-- Clean download verify: **<parent to fill>** — download the v1.0.4 GitHub release
-  assets into a clean directory, run `sha256sum -c SHA256SUMS`,
-  `scripts/sign_release.sh --verify-only`, confirm 9 artifacts, version 1.0.4,
-  the release commit, `dirty_tree: false`, and no private key; record the URL.
+- Clean download verify: **PASS** — 13 release assets downloaded to a clean
+directory; `sha256sum -c SHA256SUMS` all OK; `scripts/sign_release.sh
+--verify-only` exit 0 (9 signed artifacts, version 1.0.4, commit `816c572`,
+`dirty_tree: false`); no private key. GitHub release URL:
+https://github.com/rwilliamspbg-ops/Mohawk-Fabric/releases/tag/v1.0.4
 
 ## Sign-off
 
-- Release commit: `<parent to fill>` (v1.0.4 release commit; the manifest records
-  the docs-only release-state commit on top of the cleanup commit).
-- Tagged/published: `<parent to fill>` (after `git tag -a v1.0.4` + push + GitHub
-  release + clean download verify).
+- Release commit: `816c5724e9a0cbf3a84c718380792d9dc986a646` (v1.0.4
+  VERSION-bump commit; the packaging manifest records `816c572`,
+  `dirty_tree: false`).
+- Tagged/published: v1.0.4 at `816c572`, GitHub release
+  https://github.com/rwilliamspbg-ops/Mohawk-Fabric/releases/tag/v1.0.4
+  (after `git tag -a v1.0.4` + push + GitHub release + clean download verify).
 - Signer: pinned EC P-256 key, fingerprint above; no private key in the bundle.
 
 ## Historical note
