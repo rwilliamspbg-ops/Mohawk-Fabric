@@ -1,7 +1,8 @@
 # Cross-LAN split inference — direct llama.cpp RPC (not the Gateway)
 
 Status: **PASS** on 2026-12-29 (code commit `c64a98c59ebeeb68882b9026356c72a3bdca3920`;
-the results JSON's `repo_commit` is that commit). Coordinator on B (Linux,
+the results JSON's `repo_commit` is that commit). PR #20:
+https://github.com/rwilliamspbg-ops/Mohawk-Fabric/pull/20). Coordinator on B (Linux,
 10.0.0.29); two `ggml-rpc-server` workers on A/WSL (Windows 10.0.0.87, WSL
 Ubuntu) reached through an A-side TCP relay. Machine-readable result:
 [`results.json`](results.json); raw logs in [`logs/`](logs/), including
