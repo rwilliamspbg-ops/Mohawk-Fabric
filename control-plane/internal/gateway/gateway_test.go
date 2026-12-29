@@ -267,6 +267,26 @@ func TestGatewayRoutingAndOpenAIResponseShape(t *testing.T) {
 	}
 }
 
+func TestOpenAIModelsZeroCreatedUsesNow(t *testing.T) {
+	_, handler := newTestGateway(t, nil, []Model{{
+		ModelID: "m1", ModelDigest: "sha256:aa", TotalLayers: 1, WeightBytes: 100,
+	}})
+	recorder := doJSON(t, handler, http.MethodGet, "/v1/models", nil, testAPIKey, "")
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("/v1/models status = %d, want 200", recorder.Code)
+	}
+	list := decodeBody[map[string]any](t, recorder)
+	data, ok := list["data"].([]any)
+	if !ok || len(data) != 1 {
+		t.Fatalf("/v1/models data = %v, want one model", list["data"])
+	}
+	item := data[0].(map[string]any)
+	created, ok := item["created"].(float64)
+	if !ok || created <= 0 {
+		t.Errorf("/v1/models created = %v, want a positive Unix timestamp", item["created"])
+	}
+}
+
 func keysOf(values map[string]json.RawMessage) []string {
 	keys := make([]string, 0, len(values))
 	for key := range values {

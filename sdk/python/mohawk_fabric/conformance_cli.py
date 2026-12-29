@@ -332,9 +332,82 @@ def check_integration(root: Path) -> tuple[list[str], int, int]:
     return failures, checks, checks - len(failures)
 
 
+def check_integration_live(base_url: str, api_key: str, model: str) -> tuple[list[str], int, int]:
+    """Core integration checks against a live Gateway (mock or real)."""
+    failures: list[str] = []
+    checks = 0
+
+    def run(fn: Callable[[], None]) -> None:
+        nonlocal checks
+        checks += 1
+        try:
+            fn()
+        except Exception as exc:  # noqa: BLE001
+            failures.append(f"live integration: {exc}")
+
+    anonymous = Client(base_url)
+    keyed = Client(base_url, api_key=api_key)
+
+    def _gateway_version_ok(doc: dict) -> bool:
+        """The mock exposes contract_version; the real Gateway exposes version."""
+        return doc.get("contract_version") == "1.0.0" or doc.get("version") == "1.0.0"
+
+    def t_health() -> None:
+        doc = anonymous.health()
+        assert doc.get("status") == "ok", doc
+        assert _gateway_version_ok(doc), doc
+
+    def t_version() -> None:
+        doc = anonymous.version()
+        assert "Mohawk Fabric" in str(doc.get("name", "")), doc
+        assert _gateway_version_ok(doc), doc
+
+    def t_models() -> None:
+        ids = keyed.model_ids()
+        assert model in ids, ids
+
+    def t_chat() -> None:
+        reply = keyed.chat_completion(
+            [ChatMessage("user", "conformance")], model=model, max_tokens=64
+        )
+        assert reply.text.strip(), reply.text[:80]
+        assert reply.usage.total_tokens == (
+            reply.usage.prompt_tokens + reply.usage.completion_tokens
+        )
+        assert reply.choices[0].finish_reason == "stop"
+
+    def t_stream_parity() -> None:
+        messages = [ChatMessage("user", "stream parity")]
+        full = keyed.chat_completion(messages, model=model, max_tokens=64)
+        streamed = keyed.chat_stream_text(messages, model=model, max_tokens=64)
+        assert streamed == full.text, (streamed[:80], full.text[:80])
+
+    def t_auth() -> None:
+        try:
+            anonymous.chat_completion([ChatMessage("user", "nope")], max_tokens=8)
+        except ApiError as exc:
+            assert exc.status == 401, exc.status
+        else:
+            raise AssertionError("missing API key was accepted")
+
+    for name, fn in [
+        ("health", t_health),
+        ("version", t_version),
+        ("models", t_models),
+        ("chat", t_chat),
+        ("stream_parity", t_stream_parity),
+        ("auth_401", t_auth),
+    ]:
+        run(fn)
+    return failures, checks, checks - len(failures)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Mohawk Fabric Python SDK conformance")
     parser.add_argument("--repo-root", default=str(REPO_ROOT))
+    parser.add_argument("--gateway-url", default="")
+    parser.add_argument("--api-key", default="test-key")
+    parser.add_argument("--model", default="mock-model")
     args = parser.parse_args()
     root = Path(args.repo_root).resolve()
 
@@ -345,12 +418,18 @@ def main() -> int:
     failures.extend(example_failures)
     negative_failures, negative_total, negative_passed = check_negatives(root)
     failures.extend(negative_failures)
-    integration_failures, check_total, check_passed = check_integration(root)
+    if args.gateway_url:
+        integration_failures, check_total, check_passed = check_integration_live(
+            args.gateway_url, args.api_key, args.model
+        )
+    else:
+        integration_failures, check_total, check_passed = check_integration(root)
     failures.extend(integration_failures)
 
     result = {
         "sdk": "python",
         "contract_version": "1.0.0",
+        "live": bool(args.gateway_url),
         "manifest_artifacts": artifact_count,
         "manifest_pass": manifest_ok and not manifest_failures,
         "examples": example_total,

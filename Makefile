@@ -173,6 +173,13 @@ run-gateway:
 sdk-conformance:
 	$(PY) sdk/conformance/run.py --root $(CURDIR)
 
+# Live Gateway mode: the same four SDK suites (manifest/examples/negatives plus
+# integration) with integration checks against a real control plane + Gateway +
+# worker. Mock-only fault injection stays in the mock path; see
+# scripts/sdk_conformance_live.sh.
+sdk-conformance-live:
+	@bash scripts/sdk_conformance_live.sh
+
 # Controlled mock loopback micro-benchmark. Not a product benchmark.
 bench-smoke:
 	$(PY) sdk/bench/smoke.py --requests 20

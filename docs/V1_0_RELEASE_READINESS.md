@@ -19,10 +19,10 @@ mTLS link and fail-closed startup). The final clean commit was packaged with
 and verified (9 artifacts, no private key); `v1.0.0` is tagged and published
 with the signed assets. Remaining: arm64 execution is closed via qemu-user
 (`make test-arm64-qemu`; both released arm64 binaries executed, `/ready` 200,
-full chat completion, validated post-tag), native arm64 hardware not run; a
-live cross-SDK run against `:8000` (deferred; mock-based
-conformance is the CI gate), Helm Gateway coverage, and
-toolchain/SBOM depth notes remain. See §4 and §6. A
+full chat completion, validated post-tag), native arm64 hardware not run; live
+SDK conformance is closed via `make sdk-conformance-live` (24/24 core checks,
+validated 2026-12-29; mock-only fault injection stays mock-based); Helm Gateway
+coverage and toolchain/SBOM depth notes remain. See §4 and §6. A
 GitHub pre-release `v1.0.0-rc.1` was published 2026-12-28 with a local EC P-256
 signature and attached SBOMs.
 
@@ -167,12 +167,21 @@ a test failure.
    to `/api/audit` when `/api/jobs` is absent and shows a no-round message when
    `/api/federation/rounds/latest` is unavailable. Adding those two Gateway routes
    would remove the degradation; the current behavior is documented, not hidden.
-7. **DEFERRED — live cross-SDK run against `:8000`.** All four SDKs pass
-   contract/subset conformance against a shared mock Gateway; a cross-SDK run
-   against the real Gateway is not automated, and there is no byte-for-byte
-   cross-language differential fuzz. The real Gateway E2E covers the wire contract
-   with a real model. Post-v1.0: parameterize the conformance CLIs by base URL and
-   run all four against a live Gateway in CI.
+7. **DONE — live SDK conformance mode (`make sdk-conformance-live`).** All four
+   SDK suites (manifest, examples, negatives, integration) run against a real
+   control plane + Gateway + worker built from source; integration covers
+   health/version/models/chat/stream parity/anonymous 401. 2026-12-29: 24/24
+   integration checks (6/6 per SDK), exit 0; the mock suite is 9/9 with
+   15/15 integration for Go/Rust/TS and 9/9 for Python. Live mode covers the
+   core integration path; mock-only fault injection (503/no-retry, optional 404s)
+   stays in the mock suite, and the Gateway fail-closed path is covered by
+   `make gateway-e2e-real`. The live run exposed a real Gateway bug:
+   `/v1/models` emitted `created: -62135596800` (zero time) for models loaded
+   without `created_at`, which the Rust SDK's u64 parser rejected. Fixed in
+   `control-plane/internal/gateway/server.go` with regression test
+   `TestOpenAIModelsZeroCreatedUsesNow`; `make test-gateway` passes. The v1.0.0
+   tarball predates the fix, so it ships in the next release (v1.0.1) after a
+   clean package/sign; the live mode builds the current source.
 8. **SBOM/fuzzing scope.** SBOM covers workspace/manifests, not container-image
    or binary build provenance; fuzzing is bounded/deterministic, not exhaustive.
    No CRL/OCSP/revocation, HSM, or production CA governance; lab PKI only.
@@ -253,10 +262,13 @@ and exits non-zero on hard failures. SKIPs are reported, not passed.
 
 ## 6. Go / no-go recommendation
 
-**v1.0.0 can be tagged after the final clean-tag signing/publishing, with two
-explicit deferrals (live cross-SDK run, Helm Gateway coverage) and the
-sharded-planning-only scope decision.** Real inference and mTLS are green; the
-remaining release blocker is signing/publishing a clean commit. If the owner does not accept the deferrals, keep the repo as a **v1.0 candidate** and gate the tag on the live cross-SDK run (and Helm Gateway coverage if that scope is retained).
+**v1.0.0 can be tagged after the final clean-tag signing/publishing, with one
+explicit deferral (Helm Gateway coverage) and the
+sharded-planning-only scope decision.** Real inference, mTLS, arm64 qemu
+execution, and live SDK conformance are green; the remaining release blocker
+for a *new* release is signing/publishing a clean commit. If the owner does not
+accept the deferral, keep the repo as a **v1.0 candidate** and gate the tag on
+Helm Gateway coverage if that scope is retained.
 
 Release mechanics, assuming the deferrals are accepted:
 
@@ -266,4 +278,5 @@ Release mechanics, assuming the deferrals are accepted:
    flow, verify, and record the key/signature ID.
 4. Tag `v1.0.0`, attach signed artifacts/SBOM/checksums, update README/phase
    tables, and publish this report as the release record.
-5. Post-v1.0 (tracked, not tag blockers if deferred): live cross-SDK runs against `:8000`, Helm Gateway coverage, native arm64 hardware validation, and toolchain pin/SBOM depth.
+5. Post-v1.0 (tracked, not tag blockers if deferred): Helm Gateway coverage,
+   native arm64 hardware validation, and toolchain pin/SBOM depth.

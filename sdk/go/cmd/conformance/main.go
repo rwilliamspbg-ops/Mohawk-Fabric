@@ -25,6 +25,7 @@ import (
 type result struct {
 	SDK               string   `json:"sdk"`
 	ContractVersion   string   `json:"contract_version"`
+	Live              bool     `json:"live"`
 	ManifestArtifacts int      `json:"manifest_artifacts"`
 	ManifestPass      bool     `json:"manifest_pass"`
 	Examples          int      `json:"examples"`
@@ -465,6 +466,78 @@ func checkIntegration(root string) ([]string, int, int) {
 	return failures, checks, passed
 }
 
+// checkIntegrationLive runs the core integration checks against a live
+// Gateway (mock or real): health, version, models, chat, stream parity, and
+// anonymous 401. Mock-only fault injection (503/no-retry, optional 404s) is
+// covered by checkIntegration against the mock.
+func checkIntegrationLive(baseURL, apiKey, model string) ([]string, int, int) {
+	failures := make([]string, 0)
+	checks := 0
+	passed := 0
+	rec := func(ok bool, format string, args ...interface{}) {
+		checks++
+		if ok {
+			passed++
+			return
+		}
+		failures = append(failures, fmt.Sprintf(format, args...))
+	}
+
+	ctx := context.Background()
+	authClient := mohawk.NewClient(baseURL, mohawk.WithAPIKey(apiKey))
+	anonymous := mohawk.NewClient(baseURL)
+
+	health, err := anonymous.Health(ctx)
+	healthOK := err == nil && asString(health["status"]) == "ok" &&
+		(asString(health["contract_version"]) == "1.0.0" || asString(health["version"]) == "1.0.0")
+	rec(healthOK, "health: %v %v", health, err)
+
+	version, err := anonymous.Version(ctx)
+	versionOK := err == nil &&
+		(asString(version["contract_version"]) == "1.0.0" || asString(version["version"]) == "1.0.0") &&
+		strings.Contains(asString(version["name"]), "Mohawk Fabric")
+	rec(versionOK, "version: %v %v", version, err)
+
+	models, err := authClient.ModelIDs(ctx)
+	rec(err == nil && containsString(models, model), "models: %v %v", models, err)
+
+	reply, err := authClient.ChatCompletion(ctx,
+		[]mohawk.ChatMessage{{Role: "user", Content: "conformance"}},
+		mohawk.ChatOptions{Model: model, MaxTokens: 64})
+	chatOK := err == nil && strings.TrimSpace(reply.Text()) != "" &&
+		reply.Usage.TotalTokens == reply.Usage.PromptTokens+reply.Usage.CompletionTokens
+	rec(chatOK, "chat: %q %v", reply.Text(), err)
+
+	stream, err := authClient.ChatStream(ctx,
+		[]mohawk.ChatMessage{{Role: "user", Content: "stream parity"}},
+		mohawk.ChatOptions{Model: model, MaxTokens: 64})
+	if err == nil {
+		var chunks []mohawk.StreamChunk
+		for {
+			chunk, ok, err := stream.Next()
+			if err != nil || !ok {
+				break
+			}
+			chunks = append(chunks, chunk)
+		}
+		_ = stream.Close()
+		full, err := authClient.ChatCompletion(ctx,
+			[]mohawk.ChatMessage{{Role: "user", Content: "stream parity"}},
+			mohawk.ChatOptions{Model: model, MaxTokens: 64})
+		rec(err == nil && mohawk.Text(chunks) == full.Text(), "stream parity: %q != %q", mohawk.Text(chunks), full.Text())
+	} else {
+		rec(false, "stream open: %v", err)
+	}
+
+	_, err = anonymous.ChatCompletion(ctx,
+		[]mohawk.ChatMessage{{Role: "user", Content: "nope"}},
+		mohawk.ChatOptions{MaxTokens: 8})
+	var apiErr *mohawk.APIError
+	rec(err != nil && errors.As(err, &apiErr) && apiErr.Status == 401, "auth: got %v", err)
+
+	return failures, checks, passed
+}
+
 func containsString(values []string, wanted string) bool {
 	for _, value := range values {
 		if value == wanted {
@@ -476,8 +549,32 @@ func containsString(values []string, wanted string) bool {
 
 func main() {
 	root := "."
-	if len(os.Args) == 3 && os.Args[1] == "--root" {
-		root = os.Args[2]
+	var gatewayURL, apiKey string
+	model := "mock-model"
+	args := os.Args[1:]
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--root":
+			if i+1 < len(args) {
+				root = args[i+1]
+				i++
+			}
+		case "--gateway-url":
+			if i+1 < len(args) {
+				gatewayURL = args[i+1]
+				i++
+			}
+		case "--api-key":
+			if i+1 < len(args) {
+				apiKey = args[i+1]
+				i++
+			}
+		case "--model":
+			if i+1 < len(args) {
+				model = args[i+1]
+				i++
+			}
+		}
 	}
 	failures := make([]string, 0)
 	manifestOK, manifestFailures, artifactCount := checkManifest(root)
@@ -486,12 +583,19 @@ func main() {
 	failures = append(failures, exampleFailures...)
 	negativeFailures, negativeTotal, negativePassed := checkNegatives(root)
 	failures = append(failures, negativeFailures...)
-	integrationFailures, checks, passed := checkIntegration(root)
+	var integrationFailures []string
+	var checks, passed int
+	if gatewayURL != "" {
+		integrationFailures, checks, passed = checkIntegrationLive(gatewayURL, apiKey, model)
+	} else {
+		integrationFailures, checks, passed = checkIntegration(root)
+	}
 	failures = append(failures, integrationFailures...)
 
 	out := result{
 		SDK:               "go",
 		ContractVersion:   "1.0.0",
+		Live:              gatewayURL != "",
 		ManifestArtifacts: artifactCount,
 		ManifestPass:      manifestOK && len(manifestFailures) == 0,
 		Examples:          exampleTotal,

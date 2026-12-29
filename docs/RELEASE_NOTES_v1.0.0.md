@@ -78,17 +78,21 @@ the bundle's `manifest.json`). Signing: `signing.crt` (public) +
 - arm64 binaries are cross-built and were executed under qemu-user after the
   release (`make test-arm64-qemu`): released CP+Gateway, `/ready` 200, full
   chat completion with usage. Native arm64 hardware was not run. A live
-  cross-SDK run against `:8000` is not automated (mock-based conformance is
-  the CI gate). Helm renders control plane + workers only; the Gateway is
+  cross-SDK run against `:8000` is automated via `make sdk-conformance-live`
+  (24/24 core checks, 6/6 per SDK; mock-only fault injection stays mock-based).
+  The live run exposed and fixed a `/v1/models` zero-created timestamp bug that
+  the Rust SDK rejected; v1.0.0 artifacts predate the fix (next release). Helm renders control plane + workers only; the Gateway is
   covered by optional plain K8s manifests with placeholder keys. These are
   explicit post-v1.0 items, not v1.0 claims.
 
 ## Known limitations
 
-- Live cross-SDK conformance, Helm Gateway coverage, native arm64 hardware
-  validation, and deeper SBOM/provenance (container/binary build provenance) are
-  deferred/post-v1.0. Arm64 execution itself was validated under qemu-user after
-  the release (`make test-arm64-qemu`).
+- Helm Gateway coverage, native arm64 hardware validation, and deeper
+  SBOM/provenance (container/binary build provenance) are deferred/post-v1.0.
+  Live SDK conformance is validated (`make sdk-conformance-live`, 24/24 core
+  checks); arm64 execution was validated under qemu-user after the release
+  (`make test-arm64-qemu`). The v1.0.0 tarball predates the `/v1/models`
+  zero-created fix, which ships in the next release.
 - SBOM covers workspace/manifests, not container-image or binary build provenance;
   fuzzing is bounded/deterministic. No CRL/OCSP/revocation, HSM, or production CA
   governance; the signing key is a local pinned key, not KMS/HSM/OIDC.
@@ -113,8 +117,8 @@ the bundle's `manifest.json`). Signing: `signing.crt` (public) +
 - Release engineering/packaging/signing: 2026-12-29, pinned EC P-256 key,
   fingerprint `B3:CB:33:04:...:DF:D5`, bundle `release/1.0.0-signed`, verify OK.
 - Owner sign-off: product owner (scope decision: sharded execution post-v1.0;
-  live-SDK/Helm/native-arm64 deferrals accepted for v1.0.0; arm64 qemu
-  execution validated post-release).
+  Helm/native-arm64 deferrals accepted for v1.0.0; arm64 qemu and live SDK
+  conformance validated post-release).
 
 ## Post-release validation (2026-12-29)
 
@@ -123,8 +127,18 @@ linux/arm64 tarball and ran both arm64 binaries under qemu-aarch64 with the
 mock worker: control plane `/health` 200, Gateway `/ready` 200 (1 healthy node),
 and a full `/v1/chat/completions` returning the mock echo with usage. This
 validated the released arm64 ELFs after the tag; the artifacts themselves were
-not rebuilt. Native arm64 hardware and live cross-SDK runs remain the
-post-v1.0 items.
+not rebuilt.
+
+`make sdk-conformance-live` ran all four SDK suites (manifest/examples/negatives
+plus integration) against a real control plane + Gateway + mock worker built
+from source: 24/24 integration checks (6/6 per SDK), exit 0; the mock suite is
+9/9. The live run exposed a real Gateway bug — `/v1/models` returned
+`created: -62135596800` (zero time) for models loaded without `created_at`,
+which the Rust SDK rejected — now fixed with a regression test
+(`TestOpenAIModelsZeroCreatedUsesNow`); `make test-gateway` passes. The v1.0.0
+tarball predates that fix, so it ships in v1.0.1 after a clean package/sign.
+Remaining post-v1.0 items: Helm Gateway coverage, native arm64 hardware, and
+toolchain/SBOM depth.
 
 ## Appendix — clean-room commands
 

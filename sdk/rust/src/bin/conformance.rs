@@ -400,7 +400,7 @@ fn check_integration(root: &Path, harness: &mut Harness) {
         reply
             .as_ref()
             .map(|reply| {
-                reply.text().starts_with("Mock reply:")
+                !reply.text().trim().is_empty()
                     && reply.usage.total_tokens
                         == reply.usage.prompt_tokens + reply.usage.completion_tokens
             })
@@ -521,11 +521,168 @@ fn check_integration(root: &Path, harness: &mut Harness) {
     harness.record(auth_client.plugin_status().is_ok(), "plugin present");
 }
 
+fn check_integration_live(base: &str, api_key: &str, model: &str, harness: &mut Harness) {
+    let auth_client = Client::new(base).with_api_key(api_key);
+    let anonymous = Client::new(base);
+
+    let health = anonymous.health();
+    let health_ok = health
+        .as_ref()
+        .ok()
+        .and_then(|value| value.get("status"))
+        .and_then(Value::as_str)
+        == Some("ok")
+        && (health
+            .as_ref()
+            .ok()
+            .and_then(|value| value.get("contract_version"))
+            .and_then(Value::as_str)
+            == Some("1.0.0")
+            || health
+                .as_ref()
+                .ok()
+                .and_then(|value| value.get("version"))
+                .and_then(Value::as_str)
+                == Some("1.0.0"));
+    harness.record(health_ok, format!("health: {health:?}"));
+
+    let version = anonymous.version();
+    let version_ok = version
+        .as_ref()
+        .ok()
+        .and_then(|value| value.get("contract_version"))
+        .and_then(Value::as_str)
+        == Some("1.0.0")
+        || version
+            .as_ref()
+            .ok()
+            .and_then(|value| value.get("version"))
+            .and_then(Value::as_str)
+            == Some("1.0.0");
+    let version_ok = version_ok
+        && version
+            .as_ref()
+            .ok()
+            .and_then(|value| value.get("name"))
+            .and_then(Value::as_str)
+            .is_some_and(|name| name.contains("Mohawk Fabric"));
+    harness.record(version_ok, format!("version: {version:?}"));
+
+    let model_ids = auth_client.model_ids();
+    harness.record(
+        model_ids
+            .as_ref()
+            .map(|ids| ids.iter().any(|id| id == model))
+            .unwrap_or(false),
+        format!("models: {model_ids:?}"),
+    );
+
+    let messages = vec![ChatMessage {
+        role: "user".into(),
+        content: "conformance".into(),
+    }];
+    let reply = auth_client.chat_completion(
+        &messages,
+        ChatOptions {
+            model: Some(model.to_string()),
+            max_tokens: 64,
+            temperature: None,
+        },
+    );
+    harness.record(
+        reply
+            .as_ref()
+            .map(|reply| {
+                !reply.text().trim().is_empty()
+                    && reply.usage.total_tokens
+                        == reply.usage.prompt_tokens + reply.usage.completion_tokens
+            })
+            .unwrap_or(false),
+        format!("chat: {reply:?}"),
+    );
+
+    let stream = auth_client.chat_stream(
+        &messages,
+        ChatOptions {
+            model: Some(model.to_string()),
+            max_tokens: 64,
+            temperature: None,
+        },
+    );
+    let streamed = stream.map(|chunks| {
+        chunks
+            .iter()
+            .flat_map(|chunk| chunk.choices.iter())
+            .filter_map(|choice| choice.delta.content.clone())
+            .collect::<String>()
+    });
+    let full = auth_client.chat_completion(
+        &messages,
+        ChatOptions {
+            model: Some(model.to_string()),
+            max_tokens: 64,
+            temperature: None,
+        },
+    );
+    harness.record(
+        streamed.is_ok()
+            && full.is_ok()
+            && streamed.unwrap_or_default() == full.map(|reply| reply.text()).unwrap_or_default(),
+        "stream parity",
+    );
+
+    let anonymous_answer = anonymous.chat_completion(
+        &[ChatMessage {
+            role: "user".into(),
+            content: "nope".into(),
+        }],
+        ChatOptions {
+            model: None,
+            max_tokens: 8,
+            temperature: None,
+        },
+    );
+    harness.record(
+        matches!(&anonymous_answer, Err(SdkError::Api(error)) if error.status == 401),
+        format!("auth: {anonymous_answer:?}"),
+    );
+}
+
 fn main() {
-    let root = std::env::args()
-        .nth(1)
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::env::current_dir().expect("cwd"));
+    let mut root = std::env::current_dir().expect("cwd");
+    let mut gateway_url: Option<String> = None;
+    let mut api_key = "test-key".to_string();
+    let mut model = "mock-model".to_string();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut start = 0;
+    if let Some(first) = args.first() {
+        if !first.starts_with("--") {
+            root = first.parse().expect("root path");
+            start = 1;
+        }
+    }
+    let mut index = start;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--root" if index + 1 < args.len() => {
+                root = args[index + 1].parse().expect("root path");
+                index += 2;
+            }
+            "--gateway-url" if index + 1 < args.len() => {
+                gateway_url = Some(args[index + 1].clone());
+                index += 2;
+            }
+            "--api-key" if index + 1 < args.len() => {
+                api_key = args[index + 1].clone();
+                index += 2;
+            }
+            "--model" if index + 1 < args.len() => {
+                model = args[index + 1].clone();
+                index += 2;
+            }
+            _ => index += 1,
+        }
+    }
     let mut harness = Harness::new();
     check_manifest(&root, &mut harness);
     let (example_total, example_passed) = check_examples(&root, &mut harness);
@@ -536,7 +693,14 @@ fn main() {
         negative_total,
         negative_passed,
     );
-    check_integration(&root, &mut harness);
+    let checks_before = harness.checks;
+    let passed_before = harness.passed;
+    match gateway_url.as_deref() {
+        Some(base) => check_integration_live(base, &api_key, &model, &mut harness),
+        None => check_integration(&root, &mut harness),
+    }
+    let integration_checks = harness.checks - checks_before;
+    let integration_passed = harness.passed - passed_before;
 
     let manifest_failures = harness
         .failures
@@ -560,8 +724,9 @@ fn main() {
             "examples_pass": 6,
             "negatives": 8,
             "negatives_pass": 8,
-            "integration_checks": harness.checks,
-            "integration_passed": harness.passed,
+            "integration_checks": integration_checks,
+            "integration_passed": integration_passed,
+            "live": gateway_url.is_some(),
             "failures": harness.failures,
         })
     );

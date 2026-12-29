@@ -215,6 +215,43 @@ async function checkIntegration(harness) {
   const shutdown = () => mocks.forEach((mock) => mock.child.kill());
 }
 
+const versionOk = (doc) => doc.contract_version === "1.0.0" || doc.version === "1.0.0";
+
+async function checkIntegrationLive(base, apiKey, model, harness) {
+  const authClient = new Client(base, { apiKey });
+  const anonymous = new Client(base);
+
+  const health = await anonymous.health();
+  harness.record(health.status === "ok" && versionOk(health), "health");
+
+  const version = await anonymous.version();
+  harness.record(
+    String(version.name || "").includes("Mohawk Fabric") && versionOk(version),
+    "version",
+  );
+
+  const models = await authClient.modelIds();
+  harness.record(models.includes(model), "models");
+
+  const messages = [{ role: "user", content: "conformance" }];
+  const reply = await authClient.chatCompletion(messages, { model, maxTokens: 64 });
+  harness.record(
+    reply.choices[0].message.content.trim().length > 0
+      && reply.usage.total_tokens === reply.usage.prompt_tokens + reply.usage.completion_tokens,
+    "chat",
+  );
+
+  const streamed = await authClient.chatStreamText(messages, { model, maxTokens: 64 });
+  harness.record(streamed === reply.choices[0].message.content, "stream parity");
+
+  try {
+    await anonymous.chatCompletion(messages, { maxTokens: 8 });
+    harness.record(false, "auth: missing key accepted");
+  } catch (error) {
+    harness.record(error instanceof ApiError && error.status === 401, "auth 401");
+  }
+}
+
 const harness = {
   failures: [],
   checks: 0,
@@ -229,7 +266,22 @@ const harness = {
 const manifestArtifacts = checkManifest(harness);
 const [exampleTotal, examplePassed] = checkExamples(harness);
 const [negativeTotal, negativePassed] = checkNegatives(harness);
-await checkIntegration(harness);
+
+const argv = process.argv.slice(2);
+let gatewayUrl = "";
+let apiKey = "test-key";
+let model = "mock-model";
+for (let i = 0; i < argv.length; i++) {
+  if (argv[i] === "--gateway-url") gatewayUrl = argv[++i];
+  else if (argv[i] === "--api-key") apiKey = argv[++i];
+  else if (argv[i] === "--model") model = argv[++i];
+}
+const checksBefore = harness.checks;
+const passedBefore = harness.passed;
+if (gatewayUrl) await checkIntegrationLive(gatewayUrl, apiKey, model, harness);
+else await checkIntegration(harness);
+const integrationChecks = harness.checks - checksBefore;
+const integrationPassed = harness.passed - passedBefore;
 
 const manifestFailures = harness.failures.filter((failure) =>
   failure.includes("hash mismatch") || failure.includes("manifest") || failure.includes("contract_version") || failure.includes("schema title"),
@@ -243,8 +295,9 @@ process.stdout.write(`${JSON.stringify({
   examples_pass: examplePassed,
   negatives: negativeTotal,
   negatives_pass: negativePassed,
-  integration_checks: harness.checks,
-  integration_passed: harness.passed,
+  integration_checks: integrationChecks,
+  integration_passed: integrationPassed,
+  live: Boolean(gatewayUrl),
   failures: harness.failures,
 }, null, 2)}\n`);
 process.exit(harness.failures.length > 0 ? 1 : 0);
