@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
-"""Generate CycloneDX 1.6 SBOMs for Mohawk Fabric core without syft.
+"""Generate CycloneDX 1.6 SBOMs for Mohawk Fabric core.
 
 Go components come from `go version -m` on the built coordinator binary.
 Rust components come from `cargo metadata` (falling back to Cargo.lock when
 metadata is unavailable), including the workspace and registry graph.
+
+`binary` builds the Go control plane and Gateway and records each artifact's
+SHA-256/SHA-512, Go toolchain, build flags, and VCS revision. `image` scans a
+locally built container image with pinned syft (1.19.0) for OS packages and
+binaries (inventory only; the vulnerability scan is Agent-Security's grype
+job and is not duplicated here).
 
 The separate AGPL plugin is never merged into a core SBOM. For the plugin path,
 run this script against the plugin checkout with an explicit --name/--version:
@@ -17,16 +23,25 @@ Usage:
   python3 scripts/sbom.py all --out build/sbom
   python3 scripts/sbom.py go --module-dir control-plane --out build/sbom/go.cdx.json
   python3 scripts/sbom.py rust --manifest Cargo.toml --out build/sbom/rust.cdx.json
+  python3 scripts/sbom.py binary --out build/sbom/binary.cdx.json --version 1.0.3
+  python3 scripts/sbom.py image --image mohawk-fabric-control-plane:1.0.3 \
+      --out build/sbom/image.cdx.json --version 1.0.3
   python3 scripts/sbom.py check --dir build/sbom
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 import pathlib
+import platform
+import shlex
+import shutil
 import subprocess
 import sys
+import tarfile
 import tomllib
 import uuid
 from datetime import datetime, timezone
@@ -39,6 +54,18 @@ TOOL = {
     "version": "1.0.0",
     "manufacturer": {"name": "Mohawk Fabric"},
 }
+
+# Pinned syft for image SBOMs (inventory only; the vulnerability scan remains
+# Agent-Security's grype job and is not duplicated here). Auto-install is
+# pinned to linux/amd64; other arches must install syft themselves.
+SYFT_VERSION = "1.19.0"
+SYFT_SHA256_AMD64 = "8a7afb8d83accb7c07fe80e3b716ed12e820be0aaf7fbc8f21dd3e61683ab5db"
+SYFT_TARBALL_SHA256_AMD64 = "1dec148ea36aef68a866e35528974b5dbc106ba0b545f1a262ad977d48294637"
+SYFT_URL = (
+    "https://github.com/anchore/syft/releases/download/v{ver}/"
+    "syft_{ver}_linux_{arch}.tar.gz"
+)
+TOOL_DIR = ROOT / "build" / "tools"
 
 
 class SbomError(Exception):
@@ -242,6 +269,301 @@ def build_rust_sbom(manifest: pathlib.Path, out_path: pathlib.Path, name: str, v
     return finalize(doc, name, version)
 
 
+def sha256_file(path: pathlib.Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def sha512_file(path: pathlib.Path) -> str:
+    digest = hashlib.sha512()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _syft_version(binary: pathlib.Path) -> str:
+    proc = run([str(binary), "--version"])
+    if proc.returncode != 0:
+        return ""
+    for line in proc.stdout.splitlines():
+        if line.startswith("Version:"):
+            return line.split(":", 1)[1].strip()
+    return ""
+
+
+def ensure_syft() -> pathlib.Path:
+    """Return pinned syft, installing build/tools/syft when necessary."""
+    candidate = shutil.which("syft")
+    if candidate and _syft_version(pathlib.Path(candidate)) == SYFT_VERSION:
+        return pathlib.Path(candidate)
+    local = TOOL_DIR / "syft"
+    if local.is_file() and os.access(local, os.X_OK) and _syft_version(local) == SYFT_VERSION:
+        return local
+    if platform.machine() not in ("x86_64", "amd64"):
+        raise SbomError(
+            f"image SBOMs need syft {SYFT_VERSION}; auto-install is pinned to linux/amd64 "
+            f"only. Install syft {SYFT_VERSION} yourself or run on amd64."
+        )
+    TOOL_DIR.mkdir(parents=True, exist_ok=True)
+    archive = TOOL_DIR / f"syft-{SYFT_VERSION}-linux-amd64.tar.gz"
+    url = SYFT_URL.format(ver=SYFT_VERSION, arch="amd64")
+    print(f"sbom: installing pinned syft {SYFT_VERSION} (linux/amd64)")
+    proc = run(["curl", "-fsSL", "--retry", "3", "-o", str(archive), url])
+    if proc.returncode != 0:
+        raise SbomError(f"syft download failed: {proc.stderr.strip()}")
+    if sha256_file(archive) != SYFT_TARBALL_SHA256_AMD64:
+        archive.unlink(missing_ok=True)
+        raise SbomError("syft archive sha256 mismatch")
+    with tarfile.open(archive) as tf:
+        member = next((m for m in tf.getmembers() if pathlib.Path(m.name).name == "syft"), None)
+        if member is None:
+            raise SbomError("syft archive contains no syft binary")
+        member.name = "syft"
+        try:
+            tf.extract(member, path=TOOL_DIR, filter="data")
+        except TypeError:  # Python < 3.12 has no extract filter
+            tf.extract(member, path=TOOL_DIR)
+    os.chmod(TOOL_DIR / "syft", 0o755)
+    if sha256_file(TOOL_DIR / "syft") != SYFT_SHA256_AMD64:
+        raise SbomError("installed syft sha256 mismatch")
+    return TOOL_DIR / "syft"
+
+
+def module_path(module_dir: pathlib.Path) -> str:
+    proc = run(["go", "list", "-m"], cwd=module_dir)
+    if proc.returncode == 0:
+        fields = proc.stdout.splitlines()
+        if fields:
+            return fields[0].strip()
+    go_mod = module_dir / "go.mod"
+    if go_mod.is_file():
+        for line in go_mod.read_text().splitlines():
+            if line.startswith("module "):
+                return line.split(None, 1)[1].strip()
+    return ""
+
+
+def build_binary(module_dir: pathlib.Path, pkg: str, out: pathlib.Path) -> None:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    proc = run(["go", "build", "-trimpath", "-o", str(out), pkg], cwd=module_dir)
+    if proc.returncode != 0:
+        raise SbomError(f"go build {pkg} failed: {proc.stderr.strip()}")
+
+
+def go_build_info(binary: pathlib.Path) -> dict[str, str]:
+    proc = run(["go", "version", "-m", str(binary)])
+    if proc.returncode != 0:
+        raise SbomError(f"go version -m failed for {binary}: {proc.stderr.strip()}")
+    lines = proc.stdout.splitlines()
+    info: dict[str, str] = {}
+    if lines and ": " in lines[0]:
+        info["go"] = lines[0].split(": ", 1)[1]
+    for line in lines[1:]:
+        parts = line.split("\t")
+        if len(parts) >= 3 and parts[-2] == "build":
+            key, _, value = parts[-1].partition("=")
+            info[key] = value or parts[-1]
+    return info
+
+
+def build_binary_sbom(
+    module_dir: pathlib.Path,
+    binaries: dict[str, str],
+    out_path: pathlib.Path,
+    name: str,
+    version: str,
+) -> dict[str, Any]:
+    """CycloneDX for built Go binaries: hashes, build info, VCS revision."""
+    module_dir = module_dir.resolve()
+    mod_path = module_path(module_dir)
+    bin_dir = out_path.parent / ".bin"
+    components: list[dict[str, Any]] = []
+    last_info: dict[str, str] = {}
+    for filename, pkg in binaries.items():
+        binary = (bin_dir / filename).resolve()
+        build_binary(module_dir, pkg, binary)
+        info = go_build_info(binary)
+        last_info = info
+        purl_pkg = pkg.lstrip("./")
+        purl = (
+            f"pkg:golang/{mod_path}/{purl_pkg}@{version}"
+            if purl_pkg
+            else f"pkg:golang/{mod_path}@{version}"
+        )
+        components.append(
+            {
+                "type": "application",
+                "name": filename,
+                "version": version,
+                "purl": purl,
+                "bom-ref": purl,
+                "hashes": [
+                    {"algorithm": "sha256", "digest": sha256_file(binary)},
+                    {"algorithm": "sha512", "digest": sha512_file(binary)},
+                ],
+                "properties": [
+                    {"name": "mohawk:filename", "value": filename},
+                    {"name": "mohawk:sourcePackage", "value": pkg},
+                    {"name": "mohawk:goVersion", "value": info.get("go", "")},
+                    {"name": "mohawk:vcsRevision", "value": info.get("vcs.revision", "")},
+                    {"name": "mohawk:vcsModified", "value": info.get("vcs.modified", "")},
+                    {"name": "mohawk:cgoEnabled", "value": info.get("CGO_ENABLED", "")},
+                    {"name": "mohawk:goos", "value": info.get("GOOS", "")},
+                    {"name": "mohawk:goarch", "value": info.get("GOARCH", "")},
+                    {"name": "mohawk:buildFlags", "value": "-trimpath"},
+                ],
+            }
+        )
+    doc = {"components": components, "dependencies": []}
+    merged = finalize(doc, name, version)
+    merged["dependencies"].insert(0, {"ref": "root", "dependsOn": [c["bom-ref"] for c in components]})
+    merged["metadata"]["component"]["properties"] = [
+        {"name": "mohawk:coverage", "value": "built Go binaries (hashes, build info, VCS revision)"},
+        {"name": "mohawk:binaryCount", "value": str(len(components))},
+        {"name": "mohawk:goToolchain", "value": last_info.get("go", "")},
+    ]
+    return merged
+
+
+def image_ref_digest(image_ref: str) -> tuple[str, str]:
+    """Return (repo digest, image id) for a locally present image."""
+    for tool in ("docker", "podman"):
+        proc = run([tool, "image", "inspect", "--format", "{{index .RepoDigests 0}}", image_ref])
+        if proc.returncode == 0 and proc.stdout.strip():
+            return proc.stdout.strip(), ""
+        proc = run([tool, "image", "inspect", "--format", "{{.Id}}", image_ref])
+        if proc.returncode == 0 and proc.stdout.strip():
+            return "", proc.stdout.strip()
+    raise SbomError(
+        f"cannot inspect image {image_ref}: neither docker nor podman sees it "
+        "(build it first, e.g. `make docker-build VERSION=$(cat VERSION)`)"
+    )
+
+
+def scan_image(syft: pathlib.Path, image_ref: str) -> tuple[str, str]:
+    """Scan an image, falling back to a docker-archive when syft cannot reach
+    the daemon (common with rootless/remote daemons while docker CLI works)."""
+    proc = run([str(syft), image_ref, "-o", "cyclonedx-json", "-q"])
+    if proc.returncode == 0:
+        return proc.stdout, ""
+    archive = TOOL_DIR / f"sbom-image-{os.getpid()}.tar"
+    save = run(["docker", "save", image_ref, "-o", str(archive)])
+    if save.returncode == 0 and archive.is_file():
+        print("sbom: docker daemon inaccessible to syft; scanning a docker-archive copy")
+        proc = run([str(syft), f"docker-archive:{archive}", "-o", "cyclonedx-json", "-q"])
+        archive.unlink(missing_ok=True)
+        if proc.returncode == 0:
+            return proc.stdout, ""
+    return "", (proc.stderr or save.stderr or "syft failed").strip()
+
+
+IMAGE_BINARIES = {
+    "mohawk-control-plane": "/usr/local/bin/mohawk-control-plane",
+    "mohawk-gateway": "/usr/local/bin/mohawk-gateway",
+}
+BINARY_PURLS = {
+    "mohawk-control-plane": "pkg:golang/mohawk-fabric/control-plane@{tag}",
+    "mohawk-gateway": "pkg:golang/mohawk-fabric/control-plane/cmd/gateway@{tag}",
+}
+
+
+def image_binary_hashes(image_ref: str, entries: dict[str, str]) -> dict[str, dict[str, str]]:
+    """Hash executables inside a local image so the image SBOM carries digests."""
+    if not entries:
+        return {}
+    script = "; ".join(
+        f"printf '%s\\t%s\\t%s\\n' {shlex.quote(name)} "
+        f"$(sha256sum {shlex.quote(path)} | cut -d' ' -f1) "
+        f"$(sha512sum {shlex.quote(path)} | cut -d' ' -f1)"
+        for name, path in entries.items()
+    )
+    for tool in ("docker", "podman"):
+        proc = run([tool, "run", "--rm", "--entrypoint", "/bin/sh", image_ref, "-c", script])
+        if proc.returncode == 0:
+            out: dict[str, dict[str, str]] = {}
+            for line in proc.stdout.splitlines():
+                parts = line.split("\t")
+                if len(parts) == 3 and parts[1] and parts[2]:
+                    out[parts[0]] = {"sha256": parts[1], "sha512": parts[2]}
+            return out
+    return {}
+
+
+def build_image_sbom(image_ref: str, out_path: pathlib.Path, name: str, version: str) -> dict[str, Any]:
+    syft = ensure_syft()
+    print(f"sbom: syft {SYFT_VERSION} scanning {image_ref}")
+    stdout, stderr = scan_image(syft, image_ref)
+    if not stdout:
+        raise SbomError(f"syft failed for {image_ref}: {stderr}")
+    doc = json.loads(stdout)
+    repo_digest, image_id = image_ref_digest(image_ref)
+    digest = repo_digest or image_id
+    image_name = image_ref.split("/")[-1]
+    repo, _, tag = image_name.rpartition(":")
+    if not repo:
+        repo, tag = image_name, "latest"
+    image_comp = {
+        "bom-ref": "mohawk-image",
+        "type": "container",
+        "name": repo,
+        "version": tag,
+        "purl": f"pkg:oci/{repo}@{tag}",
+        "properties": [
+            {"name": "mohawk:imageRef", "value": image_ref},
+            {"name": "mohawk:imageDigest", "value": digest},
+            {"name": "mohawk:syftVersion", "value": SYFT_VERSION},
+        ],
+    }
+    components = list(doc.get("components") or []) + [image_comp]
+    # syft's Go catalog records module build info but not always file hashes for
+    # executables in the image; hash the in-image binaries explicitly so the
+    # image SBOM carries artifact digests too.
+    hashed = image_binary_hashes(image_ref, IMAGE_BINARIES)
+    if not hashed:
+        print("sbom: warning: could not hash in-image binaries (no /bin/sh or docker access)")
+    for filename, bin_digest in hashed.items():
+        components.append(
+            {
+                "bom-ref": f"mohawk-bin-{filename}",
+                "type": "application",
+                "name": filename,
+                "version": tag,
+                "purl": BINARY_PURLS.get(filename, f"pkg:golang/mohawk-fabric/control-plane@{tag}"),
+                "hashes": [
+                    {"algorithm": "sha256", "digest": bin_digest["sha256"]},
+                    {"algorithm": "sha512", "digest": bin_digest["sha512"]},
+                ],
+                "properties": [
+                    {"name": "mohawk:inImagePath", "value": IMAGE_BINARIES[filename]},
+                    {"name": "mohawk:imageDigest", "value": digest},
+                ],
+            }
+        )
+    # Keep syft's dependency graph (all refs resolve) and anchor the image
+    # component so the document has a single, named container root.
+    doc["components"] = components
+    doc["metadata"]["component"] = image_comp
+    return doc
+
+
+def validate_image_cdx(path: pathlib.Path, require_prefixes: list[str]) -> list[str]:
+    errors = validate_cdx(path, require_prefixes or ["pkg:oci/"])
+    try:
+        data = json.loads(path.read_text())
+    except Exception:
+        return errors
+    component = (data.get("metadata") or {}).get("component") or {}
+    if component.get("type") != "container":
+        errors.append(f"{path}: metadata.component.type must be container")
+    if not any(p.get("name") == "mohawk:imageDigest" for p in component.get("properties") or []):
+        errors.append(f"{path}: metadata.component lacks mohawk:imageDigest")
+    return errors
+
+
 def finalize(doc: dict[str, Any], name: str, version: str) -> dict[str, Any]:
     components = doc["components"]
     refs = [c["bom-ref"] for c in components if "bom-ref" in c]
@@ -355,7 +677,22 @@ def validate_cdx(path: pathlib.Path, require_prefixes: list[str]) -> list[str]:
         purl = comp.get("purl")
         if purl:
             all_purls.append(purl)
-            if not purl.startswith(("pkg:golang/", "pkg:cargo/", "pkg:github/", "pkg:oci/")):
+            if not purl.startswith((
+                "pkg:golang/",
+                "pkg:cargo/",
+                "pkg:github/",
+                "pkg:oci/",
+                "pkg:deb/",
+                "pkg:rpm/",
+                "pkg:apk/",
+                "pkg:pypi/",
+                "pkg:npm/",
+                "pkg:gem/",
+                "pkg:hex/",
+                "pkg:maven/",
+                "pkg:nuget/",
+                "pkg:composer/",
+            )):
                 errors.append(f"{path}: unsupported purl scheme {purl}")
     for prefix in require_prefixes:
         if not any(purl.startswith(prefix) for purl in all_purls):
@@ -437,6 +774,47 @@ def cmd_rust(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_binary(args: argparse.Namespace) -> int:
+    out = pathlib.Path(args.out)
+    module_dir = pathlib.Path(args.module_dir).resolve()
+    binaries: dict[str, str] = {}
+    for item in args.binary or ["mohawk-control-plane:.", "mohawk-gateway:./cmd/gateway"]:
+        filename, _, pkg = item.partition(":")
+        if not filename or not pkg:
+            raise SbomError(f"--binary expects NAME:PACKAGE, got {item!r}")
+        binaries[filename] = pkg
+    doc = build_binary_sbom(module_dir, binaries, out, args.name, args.version)
+    write_json(out, doc)
+    errors = validate_cdx(out, args.require_purl_prefix or ["pkg:golang/"])
+    if errors:
+        for error in errors:
+            print(f"ERROR: {error}", file=sys.stderr)
+        return 1
+    toolchain = next(
+        (
+            p["value"]
+            for p in doc["metadata"]["component"].get("properties") or []
+            if p.get("name") == "mohawk:goToolchain"
+        ),
+        "",
+    )
+    print(f"sbom: {out} ({len(doc['components'])} components, {len(binaries)} binaries, toolchain {toolchain})")
+    return 0
+
+
+def cmd_image(args: argparse.Namespace) -> int:
+    out = pathlib.Path(args.out)
+    doc = build_image_sbom(args.image, out, args.name, args.version)
+    write_json(out, doc)
+    errors = validate_image_cdx(out, args.require_purl_prefix)
+    if errors:
+        for error in errors:
+            print(f"ERROR: {error}", file=sys.stderr)
+        return 1
+    print(f"sbom: {out} ({len(doc['components'])} components, image {args.image})")
+    return 0
+
+
 def cmd_check(args: argparse.Namespace) -> int:
     directory = pathlib.Path(args.dir)
     files = sorted(directory.glob("*.cdx.json"))
@@ -498,6 +876,27 @@ def build_parser() -> argparse.ArgumentParser:
     add_common(p_rust)
     p_rust.add_argument("--manifest", default="Cargo.toml")
     p_rust.set_defaults(func=cmd_rust)
+
+    p_binary = sub.add_parser(
+        "binary",
+        help="build Go binaries and emit a CycloneDX SBOM with hashes and build info",
+    )
+    add_common(p_binary)
+    p_binary.add_argument("--module-dir", default="control-plane")
+    p_binary.add_argument(
+        "--binary",
+        action="append",
+        default=[],
+        metavar="NAME:PACKAGE",
+        help="binary to build and record (repeatable); defaults to "
+        "mohawk-control-plane:. and mohawk-gateway:./cmd/gateway",
+    )
+    p_binary.set_defaults(func=cmd_binary)
+
+    p_image = sub.add_parser("image", help="generate an image SBOM with pinned syft")
+    add_common(p_image)
+    p_image.add_argument("--image", required=True, help="local image reference (e.g. repo:tag)")
+    p_image.set_defaults(func=cmd_image)
 
     p_check = sub.add_parser("check", help="validate CycloneDX SBOM files")
     p_check.add_argument("--dir", required=True)

@@ -1,0 +1,216 @@
+name: security-hardening
+
+# Phase 4 §8 hardening wave: secret scanning/history, expiry monitoring,
+# CRL/OCSP/internal-CA configuration checks, longer bounded fuzz campaigns,
+# and dependency vulnerability scanning.
+#
+# Fail-closed by design: a missing tool, an unparsable report, or an
+# unrunnable check exits non-zero. No secrets or credentials are required by
+# this workflow and none are printed. Tools are pinned to a version and verified
+# against the publisher's checksum file before use.
+#
+# Scope limits (see docs/PHASE4_SECURITY.md §8 and docs/SECURITY_ROTATION.md):
+#   * CRL/OCSP checks are configuration/CI checks, not a full PKI or a live
+#     revocation service. The lab PKI has no CRL/OCSP server.
+#   * The Rust "fuzz" target is a deterministic replay/mutation harness, not
+#     libFuzzer/cargo-fuzz coverage guidance; the Go job is coverage-guided but
+#     still bounded by -fuzztime.
+#   * No production WAN, full-model FL, remote-plugin, KMS/HSM, or native
+#     arm64 claims are made by these jobs.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC: expiry/revocation/deps re-check
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-hardening-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GITLEAKS_VERSION: "8.30.1"
+  OSV_SCANNER_VERSION: "2.8.1"
+  FUZZ_GO_TIME: "10m"
+  FUZZ_GO_TIMEOUT: "15m"  # above the 10m fuzz budget
+  FUZZ_RUST_INPUTS: "2000"
+  EXPIRY_THRESHOLD_DAYS: "30"
+  MAX_CRL_AGE_DAYS: "30"
+
+jobs:
+  secret-scan:
+    name: secret-scan (gitleaks, full history + working tree)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history for the history pass
+
+      - name: Install gitleaks ${{ env.GITLEAKS_VERSION }} (checksum-verified)
+        run: |
+          set -euo pipefail
+          version="${GITLEAKS_VERSION}"
+          work="$RUNNER_TEMP/gitleaks"
+          mkdir -p "$work"
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${version}"
+          curl -sSfL -o "$work/gitleaks.tgz" "${base}/gitleaks_${version}_linux_x64.tar.gz"
+          curl -sSfL -o "$work/checksums.txt" "${base}/gitleaks_${version}_checksums.txt"
+          (cd "$work" && grep "gitleaks_${version}_linux_x64.tar.gz$" checksums.txt | sha256sum -c -)
+          tar xzf "$work/gitleaks.tgz" -C "$work" gitleaks
+          chmod +x "$work/gitleaks"
+          "$work/gitleaks" version
+
+      - name: Scan full history and working tree (fail closed)
+        run: |
+          set -euo pipefail
+          python3 scripts/secret_scan.py \
+            --bin "$RUNNER_TEMP/gitleaks/gitleaks" \
+            --repo "$GITHUB_WORKSPACE" \
+            --allowlist scripts/secret_scan_allowlist.json \
+            --exclude-worktree 'build/security/certs/**' \
+            --exclude-worktree 'security/certs/**' \
+            --exclude-worktree 'build/fuzz/**' \
+            --report build/security/gitleaks.sarif
+
+      - name: Upload redacted SARIF report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitleaks-sarif
+          path: build/security/gitleaks.sarif
+          if-no-files-found: warn
+
+  cert-expiry:
+    name: cert-expiry (lab PKI, 30-day threshold)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate a fresh lab PKI (leaves 90d, CA 3650d)
+        run: bash scripts/gen_certs.sh --out build/security/certs --days 90 --ca-days 3650
+
+      - name: Expiry gate on the generated PKI
+        run: |
+          set -euo pipefail
+          python3 scripts/cert_expiry_check.py \
+            --paths build/security/certs \
+            --threshold-days "$EXPIRY_THRESHOLD_DAYS" \
+            --json build/security/expiry.json
+
+      - name: Self-test (expired/expiring/wrong-CA must fail closed)
+        run: python3 scripts/cert_expiry_check.py --self-test
+
+      - name: Verify the lab chains with the CA
+        run: bash scripts/gen_certs.sh --check --out build/security/certs
+
+      - name: Upload expiry summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cert-expiry-summary
+          path: build/security/expiry.json
+          if-no-files-found: warn
+
+  pki-revocation:
+    name: pki-revocation (CRL/OCSP/internal-CA config checks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Config/CI checks for CRL/OCSP/internal-CA references
+        run: |
+          set -euo pipefail
+          python3 scripts/pki_revocation_check.py \
+            --root "$GITHUB_WORKSPACE" \
+            --max-crl-age-days "$MAX_CRL_AGE_DAYS"
+
+      - name: Self-test (valid CRL passes; missing/stale/wrong-CA/key cases fail)
+        run: python3 scripts/pki_revocation_check.py --self-test
+
+  fuzz-long:
+    name: fuzz-long (10m Go budget, 2000-input Rust harness)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+
+      - name: Longer Go fuzz campaign (target FuzzBridgeContractParse)
+        run: make fuzz-go FUZZ_TIME="$FUZZ_GO_TIME" FUZZ_TIMEOUT="$FUZZ_GO_TIMEOUT"
+
+      - name: Longer Rust bounded harness (replay/mutation, not coverage-guided)
+        run: make fuzz-rust RUST_FUZZ_INPUTS="$FUZZ_RUST_INPUTS"
+
+      - name: Campaign bounds summary
+        run: |
+          set -euo pipefail
+          echo "Go: -fuzztime=${FUZZ_GO_TIME} -timeout=${FUZZ_GO_TIMEOUT} (target FuzzBridgeContractParse)"
+          echo "Rust: seeds=9 inputs=${FUZZ_RUST_INPUTS}/seed max-frame=264 (deterministic replay/mutation)"
+          echo "Neither claim is exhaustive or coverage-guided beyond Go's native fuzz engine."
+
+  deps-scan:
+    name: deps-scan (osv-scanner, gate CRITICAL/HIGH)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install osv-scanner ${{ env.OSV_SCANNER_VERSION }} (checksum-verified)
+        run: |
+          set -euo pipefail
+          version="${OSV_SCANNER_VERSION}"
+          work="$RUNNER_TEMP/osv-scanner"
+          mkdir -p "$work"
+          base="https://github.com/google/osv-scanner/releases/download/v${version}"
+          # Keep the publisher's asset name so sha256sum -c can resolve it.
+          curl -sSfL -o "$work/osv-scanner_linux_amd64" "${base}/osv-scanner_linux_amd64"
+          curl -sSfL -o "$work/SHA256SUMS" "${base}/osv-scanner_SHA256SUMS"
+          (cd "$work" && grep "osv-scanner_linux_amd64$" SHA256SUMS | sha256sum -c -)
+          mv "$work/osv-scanner_linux_amd64" "$work/osv-scanner"
+          chmod +x "$work/osv-scanner"
+          "$work/osv-scanner" --version
+
+      - name: Scan dependency locks (Cargo/Go/TS)
+        run: |
+          set -uo pipefail
+          mkdir -p build/security
+          # osv-scanner exits 1 when advisories are found; that is an expected
+          # outcome and is evaluated by the gate below, not by this step.
+          "$RUNNER_TEMP/osv-scanner" scan source --recursive \
+            --format json --output-file build/security/osv.json . || rc=$?
+          rc=${rc:-0}
+          echo "osv_scanner_exit=${rc}" > build/security/osv.exit
+          echo "osv-scanner exit code: ${rc} (0=clean, 1=advisories, other=error)"
+
+      - name: Gate on CRITICAL/HIGH and emit SARIF
+        run: |
+          set -euo pipefail
+          python3 scripts/osv_gate.py \
+            --report build/security/osv.json \
+            --sarif build/security/osv.sarif \
+            --fail-on critical,high \
+            --scanner-exit-code "$(cat build/security/osv.exit)"
+
+      - name: Upload scan results and SARIF
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: osv-scan-results
+          path: |
+            build/security/osv.json
+            build/security/osv.sarif
+            build/security/osv.exit
+          if-no-files-found: warn

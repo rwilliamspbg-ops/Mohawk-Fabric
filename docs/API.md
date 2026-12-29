@@ -40,8 +40,9 @@ Authorization: Bearer <api-key>
 - Missing or wrong key → `401` with
   `{"error":{"message":"...","type":"authentication_error","code":"invalid_api_key"}}`.
 - `/v1/chat/completions` and `/v1/models` require a client key.
-- `/api/federation/status`, `/api/federation/metrics`, and
-  `/api/plugin/status` require a client key but not the admin key.
+- `/api/federation/status`, `/api/federation/metrics`,
+  `/api/federation/rounds/latest`, and `/api/plugin/status` require a client key
+  but not the admin key.
 - `/health`, `/ready`, `/version`, and `/metrics` are intentionally unauthenticated
   (liveness/readiness and Prometheus scraping). Do not expose `:8000` to the
   public internet without a reverse proxy or firewall; put `/metrics` behind a
@@ -49,7 +50,7 @@ Authorization: Bearer <api-key>
 
 ### Operator/admin key
 
-Operator endpoints (`/api/nodes`, `/api/models`, `/api/audit`,
+Operator endpoints (`/api/nodes`, `/api/models`, `/api/jobs`, `/api/audit`,
 `/api/placement/*`) require both a client API key and `X-Admin-Key: <admin-key>`.
 The admin key is `GATEWAY_ADMIN_KEY`. When it is unset the Gateway runs in
 trusted mode: operator endpoints are accessible with a client key, which is
@@ -170,6 +171,30 @@ and `Retry-After: 2`:
 Proxies federation metrics; `503 federation_unavailable` when the coordinator
 is down.
 
+### `GET /api/federation/rounds/latest` (API key)
+
+Returns the latest FL round without the Gateway owning FL state: it proxies the
+coordinator/control-plane status and passes through a round only when the
+coordinator provides one. v1.0 `federationd` exposes no round-listing endpoint
+(`GET /v1/federation/status` returns `{"status":"ok"}`), so the normal answer is
+a defined no-data response with `round: null` and a `reason` — never a fabricated
+round:
+
+```json
+{"enabled":true,"state":"available","coordinator":"http://127.0.0.1:8081",
+ "healthy":true,"round":null,
+ "reason":"the v1.0 coordinator exposes no round listing (GET /v1/federation/status returns status only); no round detail is available, and none is fabricated",
+ "source":"coordinator /v1/federation/status (proxied)"}
+```
+
+When the coordinator does include a round (under `round`, `current_round`,
+`latest_round`, `coordinator_status.round`/`rounds`, or a top-level `rounds`
+array), it is passed through unchanged and `reason` is empty. With no coordinator
+configured the response is `200 {"enabled":false,"state":"disabled","round":null,
+"reason":"no federation endpoint configured; set GATEWAY_CONTROL_PLANE_URL or
+GATEWAY_FEDERATION_URL"}`. An unreachable coordinator is `503
+federation_unavailable` with `Retry-After: 2`, not an empty round.
+
 ### `GET /api/plugin/status` (API key)
 
 ```json
@@ -256,6 +281,33 @@ Each entry:
 
 Keys are never logged; `api_key_id` is a salted hash of the key. The file is
 append-only and must have restrictive permissions (`0600` recommended).
+
+#### `GET /api/jobs?limit=<n>` → `200` (API key + `X-Admin-Key` when set)
+
+Recent completed inference attempts, newest first, derived from the append-only
+audit ring. v1.0 has **no job queue**: each chat completion runs to completion in
+a single attempt, so this endpoint reports completed attempts only. It never
+returns an in-flight/queued job list and never measures throughput.
+
+```json
+{"jobs":[{"job_id":"92aba92f6ac6f38bad594444cfb929cd","model_id":"m1",
+  "node_id":"w1","status":"completed","created_at":"2026-12-28T00:00:00Z",
+  "started_at":null,"duration_ms":12,"tokens_per_second":null,"error":"",
+  "http_status":200,"worker_outcome":"success"}],
+ "count":1,"source":"audit","completed_only":true,"limit":50,
+ "note":"v1.0 Gateway has no job queue: each request runs to completion in one attempt, so this returns recent completed inference attempts from the audit ring. There is no in-flight or queued job list, and tokens_per_second is not measured."}
+```
+
+`status` is `completed` or `failed` (`failed` when the HTTP status is `>= 400`
+or `worker_outcome` is not `success`). Requests that never reached a worker
+(e.g. an unknown model → `404 model_not_found`) are excluded, as are non-chat
+entries (`GET /api/audit`, `/api/nodes`, …). An empty ring is `200` with
+`"jobs":[]`, `"count":0` — not `404`. `limit` defaults to 50 and is capped at
+1000, like `/api/audit`; invalid values are `400 invalid_request`.
+
+Auth: same as `/api/audit` — API key, plus `X-Admin-Key` when
+`GATEWAY_ADMIN_KEY` is set. In strict mode an API-key-only request is `401
+admin_unauthorized`; the dashboard shows that note rather than a job list.
 
 #### `POST /api/placement/plan` (admin)
 

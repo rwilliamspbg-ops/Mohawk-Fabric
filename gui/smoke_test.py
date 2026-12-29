@@ -197,21 +197,32 @@ def main() -> int:
         status = client.json("/api/federation/status", key=API_KEY)
         require("enabled" in status, "federation status missing enabled")
         round_data = client.json("/api/federation/rounds/latest", key=API_KEY)
-        require(round_data.get("round_id") == "fl-beta-0007", "unexpected round_id")
-        require(round_data.get("status") == "running", "unexpected round status")
-        require(round_data.get("accepted") == 2 and round_data.get("expected") == 3,
+        require(round_data.get("enabled") is True, "rounds/latest missing enabled=true")
+        round = round_data.get("round")
+        require(isinstance(round, dict), "rounds/latest round missing or not an object")
+        require(round.get("round_id") == "fl-beta-0007", "unexpected round_id")
+        require(round.get("status") == "running", "unexpected round status")
+        require(round.get("accepted") == 2 and round.get("expected") == 3,
                 "round progress should be 2/3")
-        require(len(round_data.get("participants", [])) == 3, "round participants != 3")
-        return f"enabled={status['enabled']}, round {round_data['round_id']} {round_data['accepted']}/{round_data['expected']}"
+        require(len(round.get("participants", [])) == 3, "round participants != 3")
+        require(not round_data.get("reason"), "rounds/latest should not explain a missing round when one exists")
+        return f"enabled={status['enabled']}, round {round['round_id']} {round['accepted']}/{round['expected']}"
 
     def check_jobs() -> str:
         data = client.json("/api/jobs", key=API_KEY)
-        jobs = data.get("jobs") if isinstance(data, dict) else data
-        require(isinstance(jobs, list) and len(jobs) >= 1, "jobs missing or empty")
+        require(isinstance(data, dict) and isinstance(data.get("jobs"), list),
+                "/api/jobs should return an object with a jobs array")
+        jobs = data["jobs"]
+        require(len(jobs) >= 1, "jobs missing or empty")
         statuses = {job.get("status") for job in jobs}
-        require({"running", "queued", "loading"} <= statuses, f"unexpected job statuses: {statuses}")
+        require(statuses <= {"completed", "failed"}, f"unexpected job statuses: {statuses}")
+        require(data.get("source") == "audit" and data.get("completed_only") is True,
+                "/api/jobs should be audit-derived and completed_only (no queue)")
+        require(data.get("count") == len(jobs), "count does not match jobs length")
         for job in jobs:
             require("job_id" in job and "model_id" in job, "job missing job_id/model_id")
+            require(job.get("tokens_per_second") is None,
+                    "job tokens_per_second should be null (not measured)")
         return f"{len(jobs)} jobs: {', '.join(sorted(statuses))}"
 
     def check_audit() -> str:
@@ -256,7 +267,7 @@ def main() -> int:
                     job_rows = page.locator("#jobs-body tr").count()
                     round_id = page.locator("#federation-body .round-id").inner_text()
                     require(node_rows >= 3, f"expected >=3 node rows, got {node_rows}")
-                    require(job_rows >= 3, f"expected >=3 job rows, got {job_rows}")
+                    require(job_rows >= 2, f"expected >=2 job rows, got {job_rows}")
                     require(round_id == "fl-beta-0007", f"unexpected rendered round id: {round_id}")
                     args.screenshot.parent.mkdir(parents=True, exist_ok=True)
                     page.screenshot(path=str(args.screenshot), full_page=False)

@@ -1115,3 +1115,292 @@ func TestGatewayStreamsIncrementally(t *testing.T) {
 		t.Errorf("streamed content = %q, want %q", got, want)
 	}
 }
+
+// jobsResponse is the GET /api/jobs envelope.
+type jobsResponse struct {
+	Jobs          []jobRecord `json:"jobs"`
+	Count         int         `json:"count"`
+	Source        string      `json:"source"`
+	CompletedOnly bool        `json:"completed_only"`
+	Limit         int         `json:"limit"`
+	Note          string      `json:"note"`
+}
+
+// roundsLatestResponse is the GET /api/federation/rounds/latest envelope.
+type roundsLatestResponse struct {
+	Enabled     bool           `json:"enabled"`
+	State       string         `json:"state"`
+	Coordinator string         `json:"coordinator"`
+	Healthy     bool           `json:"healthy"`
+	Round       map[string]any `json:"round"`
+	Reason      string         `json:"reason"`
+	Source      string         `json:"source"`
+}
+
+func TestGatewayJobsEndpoint(t *testing.T) {
+	worker := newFakeWorker(t, "pong")
+	_, handler := newTestGateway(
+		t,
+		[]Node{nodeNamed("w1", worker, 8, 100000)},
+		[]Model{modelNamed("m1", "sha256:m1", 8, 1000)},
+	)
+
+	// Empty ring: 200 with an empty array, not 404 and not null.
+	empty := doJSON(t, handler, http.MethodGet, "/api/jobs", nil, testAPIKey, testAdminKey)
+	if empty.Code != http.StatusOK {
+		t.Fatalf("empty /api/jobs status = %d, want 200 (body=%s)", empty.Code, empty.Body.String())
+	}
+	emptyBody := decodeBody[jobsResponse](t, empty)
+	if emptyBody.Count != 0 || len(emptyBody.Jobs) != 0 {
+		t.Errorf("empty /api/jobs count/jobs = %d/%d, want 0/[]", emptyBody.Count, len(emptyBody.Jobs))
+	}
+	if emptyBody.Source != "audit" || !emptyBody.CompletedOnly {
+		t.Errorf("empty /api/jobs source/completed_only = %q/%v, want audit/true",
+			emptyBody.Source, emptyBody.CompletedOnly)
+	}
+	if emptyBody.Limit != 50 {
+		t.Errorf("empty /api/jobs limit = %d, want 50", emptyBody.Limit)
+	}
+	if !strings.Contains(emptyBody.Note, "no job queue") {
+		t.Errorf("empty /api/jobs note = %q, want the no-job-queue explanation", emptyBody.Note)
+	}
+
+	// One successful completion, then a rejected request that never reached a
+	// worker (unknown model): the latter must not appear as a job.
+	chat := doJSON(t, handler, http.MethodPost, "/v1/chat/completions",
+		chatPayload("m1", "hello", false), testAPIKey, testAdminKey)
+	if chat.Code != http.StatusOK {
+		t.Fatalf("chat status = %d, want 200 (body=%s)", chat.Code, chat.Body.String())
+	}
+	rejected := doJSON(t, handler, http.MethodPost, "/v1/chat/completions",
+		chatPayload("missing", "hello", false), testAPIKey, testAdminKey)
+	if rejected.Code != http.StatusNotFound {
+		t.Errorf("unknown-model chat status = %d, want 404", rejected.Code)
+	}
+
+	jobs := doJSON(t, handler, http.MethodGet, "/api/jobs", nil, testAPIKey, testAdminKey)
+	if jobs.Code != http.StatusOK {
+		t.Fatalf("/api/jobs status = %d, want 200 (body=%s)", jobs.Code, jobs.Body.String())
+	}
+	body := decodeBody[jobsResponse](t, jobs)
+	if body.Count != 1 || len(body.Jobs) != 1 {
+		t.Fatalf("/api/jobs count/jobs = %d/%d, want 1/1 (rejected request excluded)",
+			body.Count, len(body.Jobs))
+	}
+	job := body.Jobs[0]
+	if job.JobID == "" || job.ModelID != "m1" || job.NodeID != "w1" {
+		t.Errorf("job identity = %q/%q/%q, want request-id/m1/w1", job.JobID, job.ModelID, job.NodeID)
+	}
+	if job.Status != "completed" || job.HTTPStatus != http.StatusOK || job.WorkerOutcome != "success" {
+		t.Errorf("job status/outcome = %q/%d/%q, want completed/200/success",
+			job.Status, job.HTTPStatus, job.WorkerOutcome)
+	}
+	if job.StartedAt != nil {
+		t.Errorf("job.started_at = %v, want null (v1.0 records completion only)", job.StartedAt)
+	}
+	if job.TokensPerSecond != nil {
+		t.Errorf("job.tokens_per_second = %v, want null (not measured)", job.TokensPerSecond)
+	}
+	if job.DurationMS < 0 {
+		t.Errorf("job.duration_ms = %d, want >= 0", job.DurationMS)
+	}
+
+	// The job id must be the audit request_id for the same request, proving the
+	// list is derived from real Gateway state rather than synthesized.
+	audit := doJSON(t, handler, http.MethodGet, "/api/audit?limit=10", nil, testAPIKey, testAdminKey)
+	if audit.Code != http.StatusOK {
+		t.Fatalf("/api/audit status = %d, want 200", audit.Code)
+	}
+	auditBody := decodeBody[map[string]any](t, audit)
+	entries, ok := auditBody["entries"].([]any)
+	if !ok || len(entries) == 0 {
+		t.Fatalf("audit entries = %v, want at least one", auditBody["entries"])
+	}
+	var match map[string]any
+	for _, raw := range entries {
+		if entry, ok := raw.(map[string]any); ok && entry["request_id"] == job.JobID {
+			match = entry
+			break
+		}
+	}
+	if match == nil {
+		t.Fatalf("job_id %q is not in the audit ring (entries=%v)", job.JobID, entries)
+	}
+	if match["model"] != job.ModelID || match["node_id"] != job.NodeID ||
+		match["status"] != float64(job.HTTPStatus) || match["worker_outcome"] != job.WorkerOutcome {
+		t.Errorf("audit/job fields differ: audit=%v job=%+v", match, job)
+	}
+	// created_at is RFC3339 second precision; the audit ring keeps nanoseconds.
+	auditTime, err := time.Parse(time.RFC3339Nano, match["timestamp"].(string))
+	if err != nil {
+		t.Fatalf("parse audit timestamp %q: %v", match["timestamp"], err)
+	}
+	jobTime, err := time.Parse(time.RFC3339, job.CreatedAt)
+	if err != nil {
+		t.Fatalf("parse job created_at %q: %v", job.CreatedAt, err)
+	}
+	if !jobTime.Equal(auditTime.Truncate(time.Second)) {
+		t.Errorf("job.created_at = %v, want the audit second %v", job.CreatedAt, auditTime.Truncate(time.Second))
+	}
+
+	// limit validation and the 1000 cap match /api/audit.
+	for _, query := range []string{"?limit=0", "?limit=-1", "?limit=abc"} {
+		bad := doJSON(t, handler, http.MethodGet, "/api/jobs"+query, nil, testAPIKey, testAdminKey)
+		if bad.Code != http.StatusBadRequest {
+			t.Errorf("/api/jobs%s status = %d, want 400 (body=%s)", query, bad.Code, bad.Body.String())
+		}
+		if errorObject(t, bad)["code"] != "invalid_request" {
+			t.Errorf("/api/jobs%s code = %v, want invalid_request", query, errorObject(t, bad)["code"])
+		}
+	}
+	capped := doJSON(t, handler, http.MethodGet, "/api/jobs?limit=2000", nil, testAPIKey, testAdminKey)
+	if capped.Code != http.StatusOK {
+		t.Fatalf("/api/jobs?limit=2000 status = %d, want 200", capped.Code)
+	}
+	if cappedBody := decodeBody[jobsResponse](t, capped); cappedBody.Limit != 1000 {
+		t.Errorf("/api/jobs?limit=2000 limit = %d, want 1000", cappedBody.Limit)
+	}
+
+	// Wrong method is a 405 with Allow: GET, not a silent 200.
+	method := doJSON(t, handler, http.MethodPost, "/api/jobs", nil, testAPIKey, testAdminKey)
+	if method.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST /api/jobs status = %d, want 405", method.Code)
+	}
+	if allow := method.Header().Get("Allow"); allow != http.MethodGet {
+		t.Errorf("POST /api/jobs Allow = %q, want GET", allow)
+	}
+}
+
+func TestGatewayJobsAdminRequired(t *testing.T) {
+	trusted, _ := newTestGateway(t, nil, nil, func(cfg *Config) { cfg.AdminKey = "" })
+	anonymously := doJSON(t, trusted, http.MethodGet, "/api/jobs", nil, testAPIKey, "")
+	if anonymously.Code != http.StatusOK {
+		t.Fatalf("trusted /api/jobs status = %d, want 200 (body=%s)", anonymously.Code, anonymously.Body.String())
+	}
+	if body := decodeBody[jobsResponse](t, anonymously); body.Count != 0 {
+		t.Errorf("trusted /api/jobs count = %d, want 0 on a fresh gateway", body.Count)
+	}
+
+	strict, _ := newTestGateway(t, nil, nil)
+	denied := doJSON(t, strict, http.MethodGet, "/api/jobs", nil, testAPIKey, "")
+	if denied.Code != http.StatusUnauthorized {
+		t.Fatalf("strict /api/jobs with API key only status = %d, want 401", denied.Code)
+	}
+	if code := errorObject(t, denied)["code"]; code != "admin_unauthorized" {
+		t.Errorf("strict /api/jobs code = %v, want admin_unauthorized", code)
+	}
+	allowed := doJSON(t, strict, http.MethodGet, "/api/jobs", nil, testAPIKey, testAdminKey)
+	if allowed.Code != http.StatusOK {
+		t.Errorf("strict /api/jobs with admin key status = %d, want 200 (body=%s)",
+			allowed.Code, allowed.Body.String())
+	}
+}
+
+func TestGatewayFederationRoundsLatest(t *testing.T) {
+	standalone, _ := newTestGateway(t, nil, nil)
+	disabled := doJSON(t, standalone, http.MethodGet, "/api/federation/rounds/latest", nil, testAPIKey, "")
+	if disabled.Code != http.StatusOK {
+		t.Fatalf("standalone /api/federation/rounds/latest status = %d, want 200 (body=%s)",
+			disabled.Code, disabled.Body.String())
+	}
+	disabledBody := decodeBody[roundsLatestResponse](t, disabled)
+	if disabledBody.Enabled || disabledBody.State != "disabled" {
+		t.Errorf("standalone body = %+v, want disabled", disabledBody)
+	}
+	if disabledBody.Round != nil {
+		t.Errorf("standalone round = %v, want null", disabledBody.Round)
+	}
+	if !strings.Contains(disabledBody.Reason, "no federation endpoint configured") {
+		t.Errorf("standalone reason = %q, want the no-endpoint explanation", disabledBody.Reason)
+	}
+
+	controlPlane := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/api/federation/status" {
+			writeJSON(response, http.StatusNotFound, map[string]any{"error": "not_found"})
+			return
+		}
+		writeJSON(response, http.StatusOK, map[string]any{
+			"enabled": true,
+			"state":   "available",
+			"round": map[string]any{
+				"round_id": "fl-test-0001",
+				"status":   "running",
+				"strategy": "fedavg",
+				"accepted": 1,
+				"expected": 2,
+			},
+		})
+	}))
+	defer controlPlane.Close()
+
+	withRound, _ := newTestGateway(t, nil, nil, func(cfg *Config) { cfg.ControlPlaneURL = controlPlane.URL })
+	proxied := doJSON(t, withRound, http.MethodGet, "/api/federation/rounds/latest", nil, testAPIKey, "")
+	if proxied.Code != http.StatusOK {
+		t.Fatalf("proxied /api/federation/rounds/latest status = %d, want 200 (body=%s)",
+			proxied.Code, proxied.Body.String())
+	}
+	proxiedBody := decodeBody[roundsLatestResponse](t, proxied)
+	if !proxiedBody.Enabled || proxiedBody.State != "available" || !proxiedBody.Healthy {
+		t.Errorf("proxied body flags = %+v, want enabled/available/healthy", proxiedBody)
+	}
+	if proxiedBody.Round == nil || proxiedBody.Round["round_id"] != "fl-test-0001" {
+		t.Errorf("proxied round = %v, want the coordinator's round passed through", proxiedBody.Round)
+	}
+	if proxiedBody.Reason != "" {
+		t.Errorf("proxied reason = %q, want empty when a round is present", proxiedBody.Reason)
+	}
+
+	plain := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		writeJSON(response, http.StatusOK, map[string]any{"enabled": true, "state": "available"})
+	}))
+	defer plain.Close()
+
+	withoutRound, _ := newTestGateway(t, nil, nil, func(cfg *Config) { cfg.ControlPlaneURL = plain.URL })
+	noRound := doJSON(t, withoutRound, http.MethodGet, "/api/federation/rounds/latest", nil, testAPIKey, "")
+	if noRound.Code != http.StatusOK {
+		t.Fatalf("no-round /api/federation/rounds/latest status = %d, want 200 (body=%s)",
+			noRound.Code, noRound.Body.String())
+	}
+	noRoundBody := decodeBody[roundsLatestResponse](t, noRound)
+	if noRoundBody.Round != nil {
+		t.Errorf("no-round round = %v, want null (never fabricated)", noRoundBody.Round)
+	}
+	if !strings.Contains(noRoundBody.Reason, "no round listing") {
+		t.Errorf("no-round reason = %q, want the explicit no-listing explanation", noRoundBody.Reason)
+	}
+
+	down := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	downURL := down.URL
+	down.Close()
+	unreachable, _ := newTestGateway(t, nil, nil, func(cfg *Config) { cfg.ControlPlaneURL = downURL })
+	failed := doJSON(t, unreachable, http.MethodGet, "/api/federation/rounds/latest", nil, testAPIKey, "")
+	if failed.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unreachable /api/federation/rounds/latest status = %d, want 503", failed.Code)
+	}
+	if code := errorObject(t, failed)["code"]; code != "federation_unavailable" {
+		t.Errorf("unreachable code = %v, want federation_unavailable", code)
+	}
+	if failed.Header().Get("Retry-After") != "2" {
+		t.Errorf("unreachable Retry-After = %q, want 2", failed.Header().Get("Retry-After"))
+	}
+
+	// Direct federationd mode (no control plane) uses /v1/federation/status.
+	direct := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/v1/federation/status" {
+			writeJSON(response, http.StatusNotFound, map[string]any{"error": "not_found"})
+			return
+		}
+		writeJSON(response, http.StatusOK, map[string]any{"status": "ok"})
+	}))
+	defer direct.Close()
+	directGW, _ := newTestGateway(t, nil, nil, func(cfg *Config) { cfg.FederationURL = direct.URL })
+	directBody := decodeBody[roundsLatestResponse](t, doJSON(t, directGW, http.MethodGet, "/api/federation/rounds/latest", nil, testAPIKey, ""))
+	if directBody.Round != nil || !strings.Contains(directBody.Reason, "no round listing") {
+		t.Errorf("direct v1.0 coordinator body = %+v, want round null + reason", directBody)
+	}
+
+	method := doJSON(t, standalone, http.MethodPost, "/api/federation/rounds/latest", nil, testAPIKey, "")
+	if method.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST /api/federation/rounds/latest status = %d, want 405", method.Code)
+	}
+}

@@ -2,20 +2,32 @@
 'use strict';
 
 /**
- * Client-side fallback test for the operator dashboard.
+ * Client-side route/fallback test for the operator dashboard.
  *
  * Loads the real gui/js/api.js and gui/js/app.js in a minimal DOM stub and
  * drives them against responses shaped like the real Gateway:
  *
- *   - GET /api/jobs                     -> 404 not_found (route does not exist)
- *   - GET /api/federation/rounds/latest -> 404 not_found (route does not exist)
- *   - GET /api/audit?limit=10           -> 200 entries (audit-tail fallback)
- *   - GET /api/federation/status        -> 200 enabled/available, no round
+ *   Scenario 1: GET /api/jobs -> 200 audit-derived completed jobs
+ *               GET /api/federation/rounds/latest -> 200 {"round": {...}}
+ *               The jobs panel must show "Recent requests" with the real rows
+ *               and the FL panel must show the coordinator round.
  *
- * With --base and --key it instead calls a live GUI proxy (gui/mock_server.py
- * --upstream <gateway>), so the 404s and audit entries come from the running
- * Gateway. If /api/audit returns 401 (GATEWAY_ADMIN_KEY strict mode) the test
- * expects the X-Admin-Key note instead of the audit fallback.
+ *   Scenario 2: GET /api/jobs -> 404 and
+ *               GET /api/federation/rounds/latest -> 404 (older Gateway build)
+ *               Jobs must fall back to /api/audit?limit=10 and be renamed
+ *               "Recent requests"; FL must show the defined no-round state
+ *               (round id em-dash, "no active round detail"), not a fabricated
+ *               round.
+ *
+ * With --base and --key it instead calls a live GUI proxy
+ * (gui/mock_server.py --upstream <gateway>), so the responses come from the
+ * running Gateway:
+ *   trusted (no GATEWAY_ADMIN_KEY): /api/jobs 200 audit-derived rows and
+ *               /api/federation/rounds/latest 200 with round:null (defined
+ *               no-round, because v1.0 federationd exposes no listing)
+ *   strict  (GATEWAY_ADMIN_KEY set): /api/jobs 401 admin_unauthorized with the
+ *               API key only (no job stream), while /api/federation/rounds/latest
+ *               stays 200 with the API key.
  *
  * Exit 0 only if every expectation for the observed mode holds.
  *
@@ -105,7 +117,113 @@ function jsonResponse(status, payload) {
   };
 }
 
-function fixtures() {
+function notFound(pathname) {
+  return { error: { code: 'not_found', message: `unknown endpoint: ${pathname}` } };
+}
+
+function jobsPayload() {
+  return {
+    jobs: [
+      {
+        job_id: 'req_job001',
+        model_id: 'mock-local',
+        node_id: 'mock-local',
+        status: 'completed',
+        created_at: isoAge(12),
+        started_at: null,
+        duration_ms: 812,
+        tokens_per_second: null,
+        error: '',
+        http_status: 200,
+        worker_outcome: 'success',
+      },
+      {
+        job_id: 'req_job002',
+        model_id: 'mock-local',
+        node_id: 'mock-local',
+        status: 'failed',
+        created_at: isoAge(34),
+        started_at: null,
+        duration_ms: 3021,
+        tokens_per_second: null,
+        error: 'worker_unhealthy',
+        http_status: 502,
+        worker_outcome: 'upstream_error',
+      },
+    ],
+    count: 2,
+    source: 'audit',
+    completed_only: true,
+    limit: 50,
+    note: 'v1.0 Gateway has no job queue ...',
+  };
+}
+
+function roundPayload() {
+  return {
+    round: {
+      round_id: 'fl-test-0007',
+      status: 'running',
+      strategy: 'fedavg',
+      base_model: 'tests/fixtures/fl-tiny-llama/hf',
+      dimension: 64,
+      f: 1,
+      m: 3,
+      participants: [
+        { client_id: 'client-a' },
+        { client_id: 'client-b' },
+        { client_id: 'client-c' },
+      ],
+      accepted: 2,
+      expected: 3,
+      created_at: isoAge(600),
+      updated_at: isoAge(4),
+      error: null,
+    },
+  };
+}
+
+function noRoundPayload() {
+  return {
+    enabled: true,
+    state: 'available',
+    coordinator: 'http://127.0.0.1:8081',
+    healthy: true,
+    round: null,
+    reason: 'the v1.0 coordinator exposes no round listing; no round detail is available',
+    source: 'coordinator /v1/federation/status (proxied)',
+  };
+}
+
+function auditFallbackPayload() {
+  return {
+    count: 1,
+    entries: [
+      {
+        timestamp: isoAge(5),
+        request_id: 'req_audit001',
+        method: 'POST',
+        path: '/v1/chat/completions',
+        status: 200,
+        duration_ms: 123,
+        model: 'mock-local',
+        node_id: 'mock-local',
+        error_code: '',
+        worker_outcome: 'success',
+      },
+    ],
+  };
+}
+
+const FEDERATION_STATUS = {
+  enabled: true,
+  state: 'available',
+  coordinator: 'http://127.0.0.1:8081',
+  healthy: true,
+  coordinator_status: { status: 'ok' },
+};
+
+function routesFor({ jobs, round, audit }) {
   return {
     '/health': jsonResponse(200, {
       status: 'ok',
@@ -146,34 +264,10 @@ function fixtures() {
       transport: 'ggml-rpc',
       note: 'the optional AF_XDP plugin is not required; the core runs without it',
     }),
-    '/api/federation/status': jsonResponse(200, {
-      enabled: true,
-      state: 'available',
-      coordinator: 'http://127.0.0.1:8081',
-      healthy: true,
-      coordinator_status: { status: 'ok' },
-    }),
-    '/api/federation/rounds/latest': jsonResponse(404, {
-      error: { code: 'not_found', message: 'unknown endpoint: /api/federation/rounds/latest' },
-    }),
-    '/api/jobs': jsonResponse(404, {
-      error: { code: 'not_found', message: 'unknown endpoint: /api/jobs' },
-    }),
-    '/api/audit': jsonResponse(200, {
-      count: 1,
-      entries: [{
-        timestamp: isoAge(5),
-        request_id: 'req_audit001',
-        method: 'POST',
-        path: '/v1/chat/completions',
-        status: 200,
-        duration_ms: 123,
-        model: 'mock-local',
-        node_id: 'mock-local',
-        error_code: '',
-        worker_outcome: 'success',
-      }],
-    }),
+    '/api/federation/status': jsonResponse(200, FEDERATION_STATUS),
+    '/api/federation/rounds/latest': round,
+    '/api/jobs': jobs,
+    '/api/audit': audit || jsonResponse(200, auditFallbackPayload()),
   };
 }
 
@@ -182,7 +276,7 @@ function fixtureFetch(routes) {
     const parsed = new URL(url, 'http://gui.test');
     const route = routes[parsed.pathname];
     if (!route) {
-      return jsonResponse(404, { error: { code: 'not_found', message: `unknown endpoint: ${parsed.pathname}` } });
+      return jsonResponse(404, notFound(parsed.pathname));
     }
     return route;
   };
@@ -198,7 +292,53 @@ async function waitFor(predicate, timeoutMs, label) {
   return false;
 }
 
-async function runScenario(name, fetchImpl, expectFixtureRows, strict) {
+const FIXTURE_CASES = [
+  {
+    name: 'fixtures: /api/jobs 200 audit-derived + rounds/latest 200 round',
+    routes: routesFor({
+      jobs: jsonResponse(200, jobsPayload()),
+      round: jsonResponse(200, roundPayload()),
+    }),
+    expect: {
+      jobsTitle: 'Recent requests',
+      jobsNote: /audit ring|no job queue/i,
+      jobsRowPattern: /req_job001|req_job002/,
+      roundId: 'fl-test-0007',
+      roundStatus: 'running',
+      progress: '2/3',
+    },
+  },
+  {
+    name: 'fixtures: /api/jobs 200 + rounds/latest 200 round:null (current Gateway)',
+    routes: routesFor({
+      jobs: jsonResponse(200, jobsPayload()),
+      round: jsonResponse(200, noRoundPayload()),
+    }),
+    expect: {
+      jobsTitle: 'Recent requests',
+      jobsNote: /audit ring|no job queue/i,
+      jobsRowPattern: /req_job001|req_job002/,
+      noRound: true,
+      roundId: '—',
+    },
+  },
+  {
+    name: 'fixtures: /api/jobs 404 + rounds/latest 404 (older Gateway build)',
+    routes: routesFor({
+      jobs: jsonResponse(404, notFound('/api/jobs')),
+      round: jsonResponse(404, notFound('/api/federation/rounds/latest')),
+    }),
+    expect: {
+      jobsTitle: 'Recent requests',
+      jobsNote: /no \/api\/jobs route/i,
+      jobsRowPattern: /req_audit001/,
+      noRound: true,
+      roundId: '—',
+    },
+  },
+];
+
+async function runScenario(name, fetchImpl, expect) {
   const elements = makeDom();
   // Fresh VM context per scenario: api.js declares `const GatewayAPI`, so
   // re-running it in the same context would throw a redeclaration SyntaxError.
@@ -236,62 +376,67 @@ async function runScenario(name, fetchImpl, expectFixtureRows, strict) {
   const jobsErrorText = text('error-jobs');
   const flSummaryText = text('fl-summary');
   const flRoundText = text('fl-round');
+  const flProgressText = text('fl-progress');
   const flStatusText = text('fl-status');
-  const nodesBodyText = html('nodes-body');
-  const pluginBodyText = html('plugin-body');
-  const metricsBodyText = html('metrics-body');
 
-  if (expectFixtureRows) {
-    check('jobs panel fallback title "Recent requests"', jobsTitleText === 'Recent requests',
-      `title=${JSON.stringify(jobsTitleText)}`);
-    check('jobs note explains missing /api/jobs and audit fallback',
-      /no \/api\/jobs route/i.test(jobsNoteText) && /audit/i.test(jobsNoteText),
-      jobsNoteText.slice(0, 300));
-    check('audit row rendered into jobs body (request_id -> job_id)',
-      jobsBodyText.includes('req_audit001'),
+  check('jobs panel title is "Recent requests" for audit-derived data',
+    jobsTitleText === expect.jobsTitle, `title=${JSON.stringify(jobsTitleText)}`);
+  check('jobs note explains the data source',
+    expect.jobsNote.test(jobsNoteText), jobsNoteText.slice(0, 300));
+  if (expect.noJobsRows) {
+    check('jobs panel shows no job rows when auth rejects the route',
+      !/<tr[^>]*>/.test(jobsBodyText) || /Loading jobs/.test(jobsBodyText),
       jobsBodyText.slice(0, 300));
-  } else if (strict) {
-    // Live strict mode: /api/audit 401 because GATEWAY_ADMIN_KEY is set.
-    check('strict mode note mentions X-Admin-Key',
-      /X-Admin-Key/i.test(jobsNoteText + jobsErrorText),
-      `${jobsNoteText} ${jobsErrorText}`);
   } else {
-    // Live trusted mode: /api/jobs 404 then /api/audit 200 fallback.
-    check('trusted mode used audit fallback (Recent requests)', jobsTitleText === 'Recent requests',
-      `title=${JSON.stringify(jobsTitleText)}`);
-    check('jobs note explains missing /api/jobs and audit fallback',
-      /no \/api\/jobs route/i.test(jobsNoteText) && /audit/i.test(jobsNoteText),
-      jobsNoteText.slice(0, 300));
-    check('audit rows rendered into jobs body', jobsBodyText.trim() !== '' && jobsBodyText.includes('<tr'),
+    check('jobs rows rendered from the route', expect.jobsRowPattern.test(jobsBodyText),
       jobsBodyText.slice(0, 300));
   }
+  if (expect.strict) {
+    check('jobs panel shows an auth error, not a job stream',
+      /401|admin_unauthorized|X-Admin-Key/i.test(jobsNoteText + jobsErrorText),
+      `${jobsNoteText} ${jobsErrorText}`.slice(0, 300));
+  } else {
+    check('jobs panel has no auth error on success',
+      !/401|admin_unauthorized|X-Admin-Key/i.test(jobsNoteText + jobsErrorText),
+      `${jobsNoteText} ${jobsErrorText}`.slice(0, 300));
+  }
 
-  check('federation panel shows no active round detail',
-    /no active round detail/i.test(flSummaryText) || /not configured/i.test(flSummaryText),
-    flSummaryText);
-  check('federation round id is em-dash when no round', flRoundText === '—',
-    `round=${JSON.stringify(flRoundText)}`);
-  check('federation status pill is not fabricated',
-    /no round|available|disabled|not configured/i.test(flStatusText),
-    `status=${JSON.stringify(flStatusText)}`);
-  check('nodes panel renders the real node' + (strict ? ' or shows the admin-key 401' : ''),
-    strict
-      ? /admin_unauthorized|401|missing or rejected/i.test(nodesBodyText + text('error-nodes'))
-      : nodesBodyText.includes('mock-local'),
-    strict ? (nodesBodyText + text('error-nodes')).slice(0, 300) : nodesBodyText.slice(0, 300));
+  if (expect.noRound) {
+    check('FL panel shows the defined no-round state',
+      /no active round detail|not configured/i.test(flSummaryText), flSummaryText);
+    check('FL round id is em-dash when no round', flRoundText === '—',
+      `round=${JSON.stringify(flRoundText)}`);
+  } else {
+    check('FL panel shows the coordinator round', flRoundText === expect.roundId,
+      `round=${JSON.stringify(flRoundText)}`);
+    check('FL panel shows the round status', flStatusText === expect.roundStatus,
+      `status=${JSON.stringify(flStatusText)}`);
+    check('FL panel shows the round progress', flProgressText.includes(expect.progress),
+      `progress=${JSON.stringify(flProgressText)}`);
+  }
+
+  const nodesText = html('nodes-body') + text('error-nodes');
+  check(expect.strict
+    ? 'nodes panel shows the strict-mode admin-key 401 (no fabricated node list)'
+    : 'nodes panel renders the real node',
+    expect.strict
+      ? /admin_unauthorized|401|missing or rejected/i.test(nodesText)
+      : html('nodes-body').includes('mock-local'),
+    nodesText.slice(0, 300));
   check('plugin panel renders optional/not configured',
-    /not configured/i.test(pluginBodyText) && /optional/i.test(pluginBodyText),
-    pluginBodyText.slice(0, 300));
+    /not configured/i.test(html('plugin-body')) && /optional/i.test(html('plugin-body')),
+    html('plugin-body').slice(0, 300));
   check('metrics panel renders Prometheus series',
-    metricsBodyText.includes('mohawk_gateway_http_requests_total'),
-    metricsBodyText.slice(0, 200));
+    (expect.metricsPattern || /mohawk_gateway_http_requests_total/).test(html('metrics-body')),
+    html('metrics-body').slice(0, 200));
 
-  return { jobsTitle: jobsTitleText, flSummary: flSummaryText };
+  return { jobsTitle: jobsTitleText, flSummary: flSummaryText, jobsBody: jobsBodyText };
 }
 
 (async () => {
-  const routes = fixtures();
-  const fixtureResult = await runScenario('fixtures (live-shaped 404s)', fixtureFetch(routes), true);
+  for (const testCase of FIXTURE_CASES) {
+    await runScenario(testCase.name, fixtureFetch(testCase.routes), testCase.expect);
+  }
 
   if (LIVE) {
     // In a browser, relative URLs resolve against the page origin. The VM has
@@ -308,25 +453,54 @@ async function runScenario(name, fetchImpl, expectFixtureRows, strict) {
       return response.status;
     };
     const auditStatus = await probe('/api/audit?limit=10');
+    const jobsStatus = await probe('/api/jobs');
+    const roundStatus = await probe('/api/federation/rounds/latest');
     const trusted = auditStatus === 200;
-    const liveResult = await runScenario(
-      `live proxy ${BASE}${trusted ? ' (trusted)' : ' (strict: /api/audit 401)'}`,
-      realFetch,
-      false,
-      !trusted
-    );
+
     if (trusted) {
-      check('live trusted mode title is Recent requests', liveResult.jobsTitle === 'Recent requests',
-        `title=${JSON.stringify(liveResult.jobsTitle)}`);
+      check('live trusted /api/jobs is 200 (route implemented, no 404)', jobsStatus === 200,
+        `status=${jobsStatus}`);
+      check('live trusted /api/federation/rounds/latest is 200 (defined no-round)',
+        roundStatus === 200, `status=${roundStatus}`);
+      const liveResult = await runScenario(
+        `live proxy ${BASE} (trusted)`,
+        realFetch,
+        {
+          jobsTitle: 'Recent requests',
+          jobsNote: /audit ring|no job queue/i,
+          jobsRowPattern: /class="mono small">[0-9a-f]{8,}/,
+          noRound: true,
+          roundId: '—',
+        }
+      );
+      check('live trusted FL shows the defined no-round state, not a fabricated round',
+        /no active round detail/i.test(liveResult.flSummary), liveResult.flSummary);
     } else {
-      check('live strict mode did not claim a job stream',
-        liveResult.jobsTitle !== 'Active jobs' && liveResult.jobsTitle !== 'Recent requests',
-        `title=${JSON.stringify(liveResult.jobsTitle)}`);
+      check('live strict /api/jobs with API key only is 401 admin_unauthorized',
+        jobsStatus === 401, `status=${jobsStatus}`);
+      check('live strict /api/federation/rounds/latest is still 200 with API key',
+        roundStatus === 200, `status=${roundStatus}`);
+      const liveResult = await runScenario(
+        `live proxy ${BASE} (strict: /api/jobs 401)`,
+        realFetch,
+        {
+          jobsTitle: 'Jobs unavailable',
+          jobsNote: /X-Admin-Key/i,
+          noJobsRows: true,
+          strict: true,
+          metricsPattern: /mohawk_gateway_/,
+          noRound: true,
+          roundId: '—',
+        }
+      );
+      check('live strict did not render a job stream',
+        !/class="mono small">[0-9a-f]{8,}/.test(liveResult.jobsBody),
+        liveResult.jobsBody.slice(0, 200));
     }
   }
 
   const failed = results.filter((item) => !item.ok);
-  console.log(`\nclient fallback: ${results.length - failed.length}/${results.length} checks passed`);
+  console.log(`\nclient routes/fallbacks: ${results.length - failed.length}/${results.length} checks passed`);
   if (failed.length) {
     console.log(`FAIL: ${failed.length} check(s) failed`);
     process.exit(1);

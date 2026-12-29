@@ -29,6 +29,8 @@ import (
 const (
 	federationStatusRoute  = "/api/federation/status"
 	federationMetricsRoute = "/api/federation/metrics"
+	federationRoundsLatest = "/api/federation/rounds/latest"
+	jobsRoute              = "/api/jobs"
 	pluginStatusRoute      = "/api/plugin/status"
 )
 
@@ -435,7 +437,13 @@ func (s *Server) route() http.Handler {
 	// Informational federation/plugin status (client key, no admin needed).
 	mux.HandleFunc(federationStatusRoute, s.withAPIKey(s.handleFederationStatus))
 	mux.HandleFunc(federationMetricsRoute, s.withAPIKey(s.handleFederationMetrics))
+	mux.HandleFunc(federationRoundsLatest, s.withAPIKey(s.handleFederationRoundLatest))
 	mux.HandleFunc(pluginStatusRoute, s.withAPIKey(s.handlePluginStatus))
+
+	// Job history is derived from the append-only audit ring and is operator
+	// data (model/node/error detail), so it follows /api/audit: admin key when
+	// GATEWAY_ADMIN_KEY is set, client key in trusted mode.
+	mux.HandleFunc(jobsRoute, s.withAPIKey(s.withAdmin(s.handleJobs)))
 
 	// Operator surface: admin key when configured, otherwise the gateway is
 	// treated as trusted and bound to loopback by default.
@@ -565,6 +573,10 @@ func routeLabel(r *http.Request) string {
 		return "/api/federation/status"
 	case r.URL.Path == federationMetricsRoute:
 		return "/api/federation/metrics"
+	case r.URL.Path == federationRoundsLatest:
+		return "/api/federation/rounds/latest"
+	case r.URL.Path == jobsRoute:
+		return "/api/jobs"
 	case r.URL.Path == pluginStatusRoute:
 		return "/api/plugin/status"
 	default:
@@ -1546,6 +1558,180 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	entries := s.audit.list(limit)
 	writeJSON(w, http.StatusOK, map[string]any{"entries": entries, "count": len(entries)})
+}
+
+// auditLimit parses the shared ?limit=<n> contract used by /api/audit and
+// /api/jobs: default 50, capped at 1000, non-positive or non-integer is a
+// 400 invalid_request. It writes the error itself and returns ok=false.
+func auditLimit(w http.ResponseWriter, r *http.Request) (int, bool) {
+	limit := 50
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed <= 0 {
+			writeOpenAIError(w, http.StatusBadRequest, "invalid_request", "limit must be a positive integer", "limit")
+			return 0, false
+		}
+		if parsed > 1000 {
+			parsed = 1000
+		}
+		limit = parsed
+	}
+	return limit, true
+}
+
+// jobRecord is the client-facing shape of GET /api/jobs. v1.0 has no job
+// queue: a chat completion runs to completion in a single attempt, so this is
+// derived from the audit ring and contains completed attempts only. There is no
+// in-flight or queued job list to report, and throughput is not measured.
+type jobRecord struct {
+	JobID           string   `json:"job_id"`
+	ModelID         string   `json:"model_id"`
+	NodeID          string   `json:"node_id"`
+	Status          string   `json:"status"` // completed | failed
+	CreatedAt       string   `json:"created_at"`
+	StartedAt       *string  `json:"started_at"` // null: v1.0 records completion only
+	DurationMS      int64    `json:"duration_ms"`
+	TokensPerSecond *float64 `json:"tokens_per_second"` // null: not measured
+	Error           string   `json:"error"`
+	HTTPStatus      int      `json:"http_status"`
+	WorkerOutcome   string   `json:"worker_outcome"`
+}
+
+// handleJobs returns recent completed inference attempts, newest first, derived
+// from the audit ring. It is empty (200 with []) before any chat completion, and
+// never 404s: the route exists and an empty ring is a valid answer. Requests
+// that never reached a worker (e.g. unknown model) are not jobs and are
+// excluded.
+func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	limit, ok := auditLimit(w, r)
+	if !ok {
+		return
+	}
+	entries := s.audit.list(limit)
+	jobs := make([]jobRecord, 0, len(entries))
+	for index := len(entries) - 1; index >= 0; index-- {
+		entry := entries[index]
+		if entry.Method != http.MethodPost || entry.Path != "/v1/chat/completions" || entry.WorkerOutcome == "" {
+			continue
+		}
+		job := jobRecord{
+			JobID:         entry.RequestID,
+			ModelID:       entry.Model,
+			NodeID:        entry.NodeID,
+			Status:        "completed",
+			CreatedAt:     entry.Timestamp.Format(time.RFC3339),
+			DurationMS:    entry.DurationMS,
+			Error:         entry.ErrorCode,
+			HTTPStatus:    entry.Status,
+			WorkerOutcome: entry.WorkerOutcome,
+		}
+		if entry.Status >= 400 || (entry.WorkerOutcome != "" && entry.WorkerOutcome != "success") {
+			job.Status = "failed"
+		}
+		jobs = append(jobs, job)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"jobs":           jobs,
+		"count":          len(jobs),
+		"source":         "audit",
+		"completed_only": true,
+		"limit":          limit,
+		"note":           "v1.0 Gateway has no job queue: each request runs to completion in one attempt, so this returns recent completed inference attempts from the audit ring. There is no in-flight or queued job list, and tokens_per_second is not measured.",
+	})
+}
+
+// extractCoordinatorRound pulls the latest round out of a coordinator status
+// document when the coordinator exposes one. v1.0 federationd returns only
+// {"status":"ok"}, so this normally reports false; the Gateway never invents a
+// round to fill the field.
+func extractCoordinatorRound(status map[string]any) (any, bool) {
+	for _, key := range []string{"round", "current_round", "latest_round"} {
+		if candidate, ok := status[key].(map[string]any); ok && candidate != nil {
+			return candidate, true
+		}
+	}
+	if coordinator, ok := status["coordinator_status"].(map[string]any); ok {
+		for _, key := range []string{"round", "current_round", "latest_round"} {
+			if candidate, ok := coordinator[key].(map[string]any); ok && candidate != nil {
+				return candidate, true
+			}
+		}
+		if rounds, ok := coordinator["rounds"].([]any); ok && len(rounds) > 0 {
+			if last, ok := rounds[len(rounds)-1].(map[string]any); ok {
+				return last, true
+			}
+		}
+	}
+	if rounds, ok := status["rounds"].([]any); ok && len(rounds) > 0 {
+		if last, ok := rounds[len(rounds)-1].(map[string]any); ok {
+			return last, true
+		}
+	}
+	return nil, false
+}
+
+// handleFederationRoundLatest reports the latest FL round without owning FL
+// state: it proxies the coordinator/control-plane status and passes through a
+// round only when the coordinator provides one. When it does not (the v1.0
+// coordinator exposes no round listing), the response is 200 with "round": null
+// and an explicit reason. A missing/unreachable coordinator is a 503
+// federation_unavailable, never a fabricated round.
+func (s *Server) handleFederationRoundLatest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w, http.MethodGet)
+		return
+	}
+	if s.cfg.ControlPlaneURL == "" && s.cfg.FederationURL == "" {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"enabled": false,
+			"state":   "disabled",
+			"reason":  "no federation endpoint configured; set GATEWAY_CONTROL_PLANE_URL or GATEWAY_FEDERATION_URL",
+			"round":   nil,
+			"source":  "gateway",
+		})
+		return
+	}
+	base := s.cfg.ControlPlaneURL
+	path := "/api/federation/status"
+	if base == "" {
+		base = s.cfg.FederationURL
+		path = "/v1/federation/status"
+	}
+	base = strings.TrimRight(base, "/")
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	body, statusCode, err := s.probeJSON(ctx, base+path, nil)
+	if err != nil {
+		writeFederationUnavailable(w, err)
+		return
+	}
+	if statusCode != http.StatusOK {
+		writeFederationUnavailable(w, fmt.Errorf("coordinator returned HTTP %d", statusCode))
+		return
+	}
+	var status map[string]any
+	if err := json.Unmarshal(body, &status); err != nil {
+		writeFederationUnavailable(w, fmt.Errorf("decode coordinator status: %w", err))
+		return
+	}
+	round, hasRound := extractCoordinatorRound(status)
+	reason := ""
+	if !hasRound {
+		reason = "the v1.0 coordinator exposes no round listing (GET /v1/federation/status returns status only); no round detail is available, and none is fabricated"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enabled":     true,
+		"state":       "available",
+		"coordinator": base,
+		"healthy":     true,
+		"round":       round,
+		"reason":      reason,
+		"source":      "coordinator /v1/federation/status (proxied)",
+	})
 }
 
 type placementCandidate struct {

@@ -369,6 +369,9 @@
       renderJobs(data, false);
       return;
     } catch (err) {
+      // Only a genuinely missing route (older Gateway build) falls back. Auth
+      // failures (401, including strict-mode admin gating) and gateway errors
+      // are surfaced instead of being retried on a different path.
       if (err.kind !== 'notfound') throw err;
     }
     // No /api/jobs route: fall back to the audit tail (recent HTTP requests).
@@ -379,19 +382,27 @@
 
   function renderJobs(data, fromAudit) {
     const jobs = jobList(data);
+    // The Gateway's /api/jobs is audit-derived and completed-only in v1.0, so it
+    // must not be labelled "Active jobs" or have its rows filtered to active.
+    const auditDerived = fromAudit
+      || (data && data.source === 'audit')
+      || (data && data.completed_only === true)
+      || jobs.some((job) => job.audit === true);
     const active = jobs.filter((job) => ACTIVE_STATUSES.has(String(job.status || '').toLowerCase()));
 
-    $('jobs-title').textContent = fromAudit ? 'Recent requests' : 'Active jobs';
+    $('jobs-title').textContent = auditDerived ? 'Recent requests' : 'Active jobs';
     const note = $('jobs-note');
-    if (fromAudit) {
+    if (auditDerived) {
       note.hidden = false;
-      note.textContent = 'This Gateway exposes no /api/jobs route, so the last 10 audit entries are shown (completed HTTP requests, not queued inference jobs). Add GET /api/jobs for a job stream.';
+      note.textContent = fromAudit
+        ? 'This Gateway exposes no /api/jobs route, so the last 10 audit entries are shown (completed HTTP requests, not queued inference jobs). Add GET /api/jobs for a job stream.'
+        : `v1.0 Gateway has no job queue (each request completes in one attempt), so this shows the newest ${jobs.length} completed inference attempt${jobs.length === 1 ? '' : 's'} from the audit ring. There is no in-flight or queued job list, and throughput is not measured.`;
     } else {
       note.hidden = true;
       note.textContent = '';
     }
 
-    const rows = (fromAudit ? jobs : active.length ? active : jobs)
+    const rows = (auditDerived ? jobs : active.length ? active : jobs)
       .slice(0, 50)
       .map((job) => {
         const status = job.status || 'unknown';
@@ -410,7 +421,7 @@
       }).join('');
 
     $('jobs-body').innerHTML = rows
-      || `<tr><td colspan="7" class="empty">${fromAudit ? 'No audit entries in the tail.' : 'No active jobs.'}</td></tr>`;
+      || `<tr><td colspan="7" class="empty">${auditDerived ? 'No recent completed requests.' : 'No active jobs.'}</td></tr>`;
     setUpdated('jobs');
   }
 
@@ -456,6 +467,13 @@
     }
     if (Array.isArray(data.rounds) && data.rounds.length) {
       return data.rounds[data.rounds.length - 1];
+    }
+    // A bare round object (no envelope) is accepted when it carries round
+    // identity and round fields; a status envelope (enabled/state/...) is not.
+    if ((data.round_id || data.id)
+        && (data.strategy || Array.isArray(data.participants)
+            || data.accepted !== undefined || data.dimension !== undefined)) {
+      return data;
     }
     return null;
   }
@@ -656,9 +674,11 @@
     if (!extractRound(data)) {
       try {
         const extra = await GatewayAPI.request('/api/federation/rounds/latest');
-        if (extra && typeof extra === 'object') {
-          data = { ...data, round: extractRound(extra) || extra };
-        }
+        // The route is 200 with round:null when the coordinator has no round
+        // (v1.0 federationd exposes no listing). Merge only a real round, so a
+        // no-round envelope cannot masquerade as a round object.
+        const round = extractRound(extra);
+        if (round) data = { ...data, round };
       } catch (err) {
         if (err.kind !== 'notfound') throw err;
       }
@@ -785,6 +805,8 @@
         note.hidden = false;
         note.textContent = 'Jobs/audit requires a valid API key' + (err.status === 401 ? ' (and X-Admin-Key if GATEWAY_ADMIN_KEY is set).' : '.');
       }
+      // Do not leave the panel claiming a job stream when neither route worked.
+      $('jobs-title').textContent = 'Jobs unavailable';
     }
   }
 
