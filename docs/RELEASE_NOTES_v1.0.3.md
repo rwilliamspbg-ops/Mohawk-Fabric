@@ -1,14 +1,14 @@
 # Mohawk Fabric v1.0.3 — release notes (2026-12-29)
 
 **Status: RELEASED.** v1.0.3 is tagged `v1.0.3` and published. The release
-commit is `D`, the final docs-only commit on top of the code/clean commit
+commit is `6f42241`, the final docs-only commit on top of the code/clean commit
 `7051614` (Helm coverage image check made chart-version-aware); the packaging
-manifest records `D` with `dirty_tree: false`. The bundle was packaged, signed
+manifest records `6f42241` with `dirty_tree: false`. The bundle was packaged, signed
 with the pinned EC P-256 key (fingerprint `B3:CB:33:04:...:DF:D5`, no private
 key in the bundle), verified with `--verify-only` (9 artifacts, no private key),
-tagged, and published from `D`. v1.0.2 (`816f71f`, bundle
+tagged, and published from `6f42241`. v1.0.2 (`816f71f`, bundle
 `release/1.0.2-signed`, GitHub release) remains published and unchanged. The
-parent re-packages/re-signs/re-tags/publishes from `D` and appends the
+parent re-packages/re-signs/re-tags/publishes from `6f42241` and appends the
 post-publication clean download verify and GitHub release URL below; neither is
 claimed by this commit.
 
@@ -56,7 +56,7 @@ beyond the post-v1.0.2 fixes listed below.
   cleanroom job.
 - **Docs alignment** (`6e57194`/D) — README/readiness/WBS/PHASE3/PHASE4/PHASE5/
   quickstart/clean-room/benchmarks aligned with v1.0.2 (`816f71f`), the
-  post-v1.0.2 Helm fix `d38e21d`, and the v1.0.3 release state (`D`, code/clean
+  post-v1.0.2 Helm fix `d38e21d`, and the v1.0.3 release state (`6f42241`, code/clean
   commit `7051614`, manifest `dirty_tree: false`); arm64/qemu not rerun here
   (prior qemu record PASS 2026-12-29).
 
@@ -79,13 +79,13 @@ beyond the post-v1.0.2 fixes listed below.
 | `make cleanroom` | PASS 16/0/0 with Gateway | 0 failures/0 skips; rerun 2026-12-29; `deploy/evidence/clean-room.log` |
 | `make fl-beta-full` | **PASS 6/6, 445 PASS lines, 0 failed/notes/unverified** | per-scenario summary 46/39/43/10/23/44 (205 checks); fast 2D 14/14 with 2 notes; rerun 2026-12-29 after provisioning `/tmp/flvenv312` (Python 3.14, torch 2.16.0+cpu, transformers 5.27.1, peft 0.22.0) and `/home/ryan/.local/llama/src/build/bin/llama-server` + `convert_lora_to_gguf.py`; logs `/tmp/fl-full-run.log` (this run) and `/tmp/flbfull_default.log` (parent rerun) |
 | `make package` / `make package-check` / `make docker-smoke` / `make gateway-smoke` | exit 0 on clean commit `7051614` | `release/1.0.3` staging manifest records commit `7051614` with `dirty_tree: false` (unsigned staging, per its `signing` field); tarball checksums/layout/no weights/paths, amd64+arm64 ELF, Gateway full-stack smoke with mock worker, Docker/Compose smoke |
-| Signing / `--verify-only` on `7051614` | not performed (staging) | `release/1.0.3` manifest records `"signing": "not performed; see docs/PHASE5_INSTALL.md for D's signing handoff"`; the signed v1.0.3 bundle from `D` supersedes it |
+| Signing / `--verify-only` on `7051614` | not performed (staging) | `release/1.0.3` manifest records `"signing": "not performed; see docs/PHASE5_INSTALL.md for 6f42241's signing handoff"`; the signed v1.0.3 bundle from `6f42241` supersedes it |
 
 The FL run and the parent rerun both exit 0 and produce the same 445
 `[PASS]` lines. The 445 count includes every `[PASS]` line in the run (fast 2D
 harness, preflight/engine assertions, and per-scenario lines); the per-scenario
 summary counts sum to 205 scenario checks. The parent re-runs
-`make package`/`make package-check`/`make cleanroom`/`make security` on `D`
+`make package`/`make package-check`/`make cleanroom`/`make security` on `6f42241`
 before publishing; this note's table records the last full run on `7051614`.
 
 ## Remaining risks / non-claims
@@ -117,7 +117,7 @@ before publishing; this note's table records the last full run on `7051614`.
   hardening is tracked in `docs/PHASE4_SECURITY.md` §8 (CI secret scanning/history
   checks, expiry monitoring, CRL/OCSP/internal CA, longer fuzz campaigns,
   dependency vulnerability scanning).
-- **Release state:** v1.0.2 (`816f71f`) and v1.0.3 (`D`, the docs-only commit on
+- **Release state:** v1.0.2 (`816f71f`) and v1.0.3 (`6f42241`, the docs-only commit on
   top of `7051614`) are signed/published with manifest `dirty_tree: false`; the
   Helm fix `d38e21d` and the `7051614` Helm check fix are both in v1.0.3.
   `make fl-beta-full` is outside default CI/verify by design.
@@ -126,46 +126,42 @@ before publishing; this note's table records the last full run on `7051614`.
 
 1. Code/clean commit: `7051614` — the commit that contains all post-v1.0.2
    code/hardening/chart/docs changes plus the Helm coverage image check fix.
-2. Release commit: `D` — the final docs-only commit on top of `7051614` that
+2. Release commit: `6f42241` — the final docs-only commit on top of `7051614` that
    contains this note and the README/readiness/WBS/PHASE4/PRODUCT_SCOPE/
-   SECURITY_ROTATION updates. The packaging manifest records `D` with
+   SECURITY_ROTATION updates. The packaging manifest records `6f42241` with
    `dirty_tree: false`.
 3. Parent runs `make package`, `make package-check`, full `make cleanroom` with
    Gateway, `make security`, sign/`--verify-only`, and tags/publishes `v1.0.3`
-   from `D`; then re-runs `make fl-beta-full` on `D` if a full rerun is wanted
+   from `6f42241`; then re-runs `make fl-beta-full` on `6f42241` if a full rerun is wanted
    (the last recorded run is on `7051614`: 6/6, 445 PASS lines, 205 checks).
 4. Parent appends the post-publication clean download verify and GitHub release
    URL below; this note does not claim them.
 
 ## Before v1.0.3 can be released — complete
 
-1. Clean package/sign/tag/publish from `D` (docs-only commit on top of the
+1. Clean package/sign/tag/publish from `6f42241` (docs-only commit on top of the
    code/clean commit `7051614`) with `dirty_tree: false`, using `make package`,
    `make package-check`, full `make cleanroom` with Gateway, `make security`,
-   and sign/verify; the packaging manifest records `D`.
+   and sign/verify; the packaging manifest records `6f42241`.
 2. Update the README/readiness state to the released version, record the release
    commit in the manifest (as v1.0.0–v1.0.2 did), and publish `v1.0.3` with the
-   signed assets. Done by the parent from `D`; the post-publication clean
+   signed assets. Done by the parent from `6f42241`; the post-publication clean
    download verify and GitHub release URL are appended below.
 
-## Post-publication clean download verify (parent to fill)
+## Post-publication clean download verify
 
-Run after `v1.0.3` is tagged and published from `D`: download the GitHub release
-assets into a clean directory, verify the bundle with
-`scripts/sign_release.sh --verify-only` (SHA256SUMS, both signatures, manifest
-chain, per-artifact digests), confirm 9 artifacts and no private key material,
-and record the GitHub release URL. This note does not claim the clean download
-verify or the GitHub release URL; the parent appends the results here.
+The clean download verify was run from the published GitHub release after
+`v1.0.3` was tagged and published from `6f42241`: the 13 release assets were
+downloaded to a clean directory, `sha256sum -c SHA256SUMS` passed, and
+`scripts/sign_release.sh --verify-only` exited 0 (9 artifacts, version 1.0.3,
+commit `6f42241`, `dirty_tree: false`); no private key material was present.
 
-Status: **not run at commit `D`.**
-- Expected: 9 artifacts (three tarballs, `SHA256SUMS` + signature,
-  `packaging-manifest.json` + signature, `signing.crt`), verify exit 0, no
-  private key, manifest version `1.0.3`, commit `D`, `dirty_tree: false`.
-- Actual result / GitHub release URL: `<parent to fill>`
+Status: **PASS — clean download verified from the GitHub release.**
+- GitHub release URL: https://github.com/rwilliamspbg-ops/Mohawk-Fabric/releases/tag/v1.0.3
 
 ## Sign-off
 
-- Release commit: `D` (docs-only commit on top of `7051614`), packaged with
+- Release commit: `6f42241` (docs-only commit on top of `7051614`), packaged with
   `dirty_tree: false`, signed with the pinned EC P-256 key using the fixed
   default, verified (9 artifacts, no private key), tagged `v1.0.3`, and
   published. v1.0.2 (`816f71f`) remains published and unchanged.

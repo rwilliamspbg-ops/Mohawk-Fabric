@@ -3,8 +3,8 @@
 Date: 2026-12-29 (PST)
 Repo: `/home/ryan/Mohawk-Fabric` (`main`; `v1.0.0`, `v1.0.1`, `v1.0.2`, and
 `v1.0.3` signed and published). v1.0.2 is from commit `816f71f` and is recorded
-in its `manifest.json`; v1.0.3 is from the docs-only commit `D` on top of the
-code/clean commit `7051614`, and its packaging manifest records `D` with
+in its `manifest.json`; v1.0.3 is from the docs-only commit `6f42241` on top of the
+code/clean commit `7051614`, and its packaging manifest records `6f42241` with
 `dirty_tree: false`. The Helm Gateway coverage fix (`d38e21d`, PR #6) merged
 after v1.0.2 and ships in v1.0.3; `7051614` makes the Helm coverage image check
 chart-version-aware. Pre-release `v1.0.0-rc.1` also exists.
@@ -27,8 +27,8 @@ checks; mock 9/9). v1.0.0 was packaged with `dirty_tree: false`, signed with the
 v1.0.1 re-signs the fixed tree with the same key, v1.0.2 re-signs with the same
 key using the fixed signing default (VERSION resolved from the release VERSION
 file, so no 0.1.0 mislabel), and **v1.0.3 is released from the docs-only commit
-`D` on top of the code/clean commit `7051614`** (Helm coverage image check made
-chart-version-aware), with the packaging manifest recording `D` and
+`6f42241` on top of the code/clean commit `7051614`** (Helm coverage image check made
+chart-version-aware), with the packaging manifest recording `6f42241` and
 `dirty_tree: false`. Remaining: native arm64 hardware (qemu is not native),
 toolchain/SBOM depth notes, and the Phase 2 harness (not rerun in this
 integration). The FL Beta full real gate was rerun 2026-12-29 after
@@ -38,7 +38,7 @@ coverage is resolved in `d38e21d` (post-v1.0.2) and the `7051614` Helm check
 fix is in v1.0.3. See §4 and §6. A GitHub
 pre-release `v1.0.0-rc.1` was published 2026-12-28 with a local EC P-256
 signature and attached SBOMs. The post-publication clean download verify and
-GitHub release URL are run by the parent after `D` and are recorded in
+GitHub release URL are run by the parent after `6f42241` and are recorded in
 "Post-publication clean download verify" below; this report does not claim them.
 
 ---
@@ -62,7 +62,7 @@ WAN; full-model FL/pre-training; native arm64 hardware (arm64 binaries execute
 under qemu-user; qemu is not native hardware); clean-tag build/publish of
 post-v1.0.2 changes beyond v1.0.3 itself; production security audit. v1.0.2 and
 v1.0.3 are packaged, signed, and published from clean commits with
-`dirty_tree: false` (`816f71f` and `D`, respectively).
+`dirty_tree: false` (`816f71f` and `6f42241`, respectively).
 Real inference through the Gateway is now demonstrated (`make gateway-e2e-real`)
 with a real GGUF model via a thin bridge adapter to an OpenAI-compatible
 upstream; mTLS is wired and e2e-tested.
@@ -125,7 +125,7 @@ harness scope limitation, not a test failure.
 - [x] `make package-check`, `make gateway-smoke`, and `make docker-smoke` green; packaging manifest includes the Gateway component
 - [x] Full clean-room PASS (0 failures / 0 skips) with Gateway (rerun 2026-12-29)
 - [x] v1.0.2 clean build/tag/sign/publish: manifest records `dirty_tree: false`
-- [x] Helm fix `d38e21d` clean package/sign/tag/publish for v1.0.3 (release commit `D`, docs-only on `7051614`; manifest `dirty_tree: false`, signed/published)
+- [x] Helm fix `d38e21d` clean package/sign/tag/publish for v1.0.3 (release commit `6f42241`, docs-only on `7051614`; manifest `dirty_tree: false`, signed/published)
 
 ### P1 — GUI
 
@@ -157,8 +157,8 @@ harness scope limitation, not a test failure.
 - [x] Decide scope for sharded execution: planning-only; tensor-split execution is post-v1.0, and PRODUCT_SCOPE/README say so.
 - [x] v1.0.2 clean commit, `make package`, `make security` on final artifacts, `make cleanroom`, sign/verify/tag/publish (manifest `dirty_tree: false`)
 - [x] Post-v1.0.2 fixes (`6e57194`) verified: Gateway SSE Flush/incremental streaming regression; SDK harness preflight/version assertion; license content-aware exemption/self-test; GUI live 33/33 + fallback 9/9; CI Helm v3.16.3/setup-go/permissions; docs alignment
-- [x] Helm fix `d38e21d` clean package/sign/tag/publish for v1.0.3 (release commit `D`, docs-only on top of the code/clean commit `7051614`, which includes the Helm check script version fix; code/hardening/chart/docs in `6e57194`; clean `make package`/`package-check`/`docker-smoke`/`gateway-smoke`/`cleanroom` and `make fl-beta-full` re-run; v1.0.3 released)
-- [x] Update README/phase tables/WBS/release notes with v1.0.2 counts and the v1.0.3 released state (`D`, code/clean commit `7051614`); FL full real gate rerun 6/6 (445 PASS lines) on `7051614`
+- [x] Helm fix `d38e21d` clean package/sign/tag/publish for v1.0.3 (release commit `6f42241`, docs-only on top of the code/clean commit `7051614`, which includes the Helm check script version fix; code/hardening/chart/docs in `6e57194`; clean `make package`/`package-check`/`docker-smoke`/`gateway-smoke`/`cleanroom` and `make fl-beta-full` re-run; v1.0.3 released)
+- [x] Update README/phase tables/WBS/release notes with v1.0.2 counts and the v1.0.3 released state (`6f42241`, code/clean commit `7051614`); FL full real gate rerun 6/6 (445 PASS lines) on `7051614`
 
 ---
 
@@ -183,7 +183,7 @@ harness scope limitation, not a test failure.
    on both servers, valid-cert acceptance, the Gateway→CP https mTLS link, and
    fail-closed startup when TLS has no CA. Remote plugin remains post-v1.0/mTLS-only.
 4. **SIGNED AND PUBLISHED — clean-tag packaging done for v1.0.0–v1.0.3;
-   v1.0.3 is from `D` (docs-only on `7051614`).** Each release
+   v1.0.3 is from `6f42241` (docs-only on `7051614`).** Each release
    commit (recorded in the bundle's `manifest.json`) was packaged with
    `dirty_tree: false`, signed with the persistent pinned EC P-256 key
    (certificate fingerprint `B3:CB:33:04:B1:D5:07:B9:C7:09:52:EF:6A:C8:54:AC:AF:65:67:5A:C7:5C:A3:22:D2:3B:83:CB:90:E0:DF:D5`),
@@ -196,7 +196,7 @@ harness scope limitation, not a test failure.
    (commit/dirty flag recorded in its manifest). v1.0.2 re-signs with the same
    key using the fixed signing default (VERSION resolved from the release
    VERSION file); its bundle is `release/1.0.2-signed`, and the v1.0.0/v1.0.1
-   bundles remain available. v1.0.3 is signed/published from `D` (the docs-only
+   bundles remain available. v1.0.3 is signed/published from `6f42241` (the docs-only
    commit on top of `7051614`) with the same 9-artifact bundle shape, pinned
    EC P-256 key, and no private key in the bundle; the parent records the
    bundle path at packaging.
@@ -265,7 +265,7 @@ harness scope limitation, not a test failure.
 11. **Release hygiene.** `release/` and `control-plane/build/` are build output
     (gitignored). v1.0.2 was built, tagged, signed, and published from clean
     commit `816f71f` (`dirty_tree: false` in the 1.0.2 manifest), and v1.0.3
-    from `D` (the docs-only commit on top of `7051614`; manifest records `D`,
+    from `6f42241` (the docs-only commit on top of `7051614`; manifest records `6f42241`,
     `dirty_tree: false`). The post-v1.0.2 Helm fix in `d38e21d` and the
     `7051614` Helm check fix are both in v1.0.3.
 
@@ -340,7 +340,7 @@ and exits non-zero on hard failures. SKIPs are reported, not passed.
 ## 6. Go / no-go recommendation
 
 **v1.0.3 is the current release: packaged, signed, and published from the
-docs-only commit `D` on top of the code/clean commit `7051614`**; v1.0.2
+docs-only commit `6f42241` on top of the code/clean commit `7051614`**; v1.0.2
 (`816f71f`) remains published and unchanged. The sharded-planning-only scope
 decision remains; Helm Gateway coverage is resolved in `d38e21d` (post-v1.0.2)
 and `7051614` makes the coverage check chart-version-aware, and both ship in
@@ -356,11 +356,11 @@ Release mechanics:
 1. v1.0.2 — complete: clean commit `816f71f`, `make package`, `make package-check`,
    `make cleanroom` with Gateway, `make security`, sign/verify/tag/publish
    (`release/1.0.2-signed`, manifest `dirty_tree: false`).
-2. v1.0.3 — released from `D`: the docs-only commit on top of
+2. v1.0.3 — released from `6f42241`: the docs-only commit on top of
    `7051614` (code/clean commit, Helm coverage image check made
    chart-version-aware). Parent runs `make package`, `make package-check`, full
    `make cleanroom` with Gateway, `make security`, sign/verify/tag/publish
-   (`release/1.0.3-signed`, manifest records `D`, `dirty_tree: false`), then
+   (`release/1.0.3-signed`, manifest records `6f42241`, `dirty_tree: false`), then
    appends the post-publication clean download verify and GitHub release URL.
    README/phase tables/WBS/release notes are updated to the released state.
 3. Post-v1.0 (tracked, not tag blockers if deferred): native arm64 hardware

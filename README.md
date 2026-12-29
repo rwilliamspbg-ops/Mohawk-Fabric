@@ -55,15 +55,15 @@
 > Gateway coverage fix (Gateway Deployment, Secret, registration Job, and the
 > coverage check) merged post-v1.0.2 in `d38e21d` (PR #6) and is **not** part of
 > v1.0.2; it ships in **v1.0.3** (released 2026-12-29 from the docs-only commit
-> `D` on top of the code/clean commit `7051614`; manifest `dirty_tree: false`).
+> `6f42241` on top of the code/clean commit `7051614`; manifest `dirty_tree: false`).
 >
 > **v1.0.3 (2026-12-29).** Everything after v1.0.2 is released as v1.0.3:
 > `6e57194` (post-v1.0.2 code/hardening/chart/docs, including the Helm check
 > script version fix), `7051614` (code/clean commit: the Helm coverage image
-> check made chart-version-aware), and the final docs-only commit `D` on top of
-> `7051614`. `D` is the release commit and tag `v1.0.3`; the parent
-> re-packages/re-signs/re-tags/publishes from `D`, and the packaging manifest
-> records `D` with `dirty_tree: false` and names `7051614` as the code/clean
+> check made chart-version-aware), and the final docs-only commit `6f42241` on top of
+> `7051614`. `6f42241` is the release commit and tag `v1.0.3`; the parent
+> re-packages/re-signs/re-tags/publishes from `6f42241`, and the packaging manifest
+> records `6f42241` with `dirty_tree: false` and names `7051614` as the code/clean
 > commit. The bundle keeps the same 9 artifact kinds, the pinned EC P-256 key
 > (fingerprint `B3:CB:33:04:...:DF:D5`, no private key in the bundle), and the
 > `1.0.3` manifest version. v1.0.2 (`816f71f`) remains published with its
@@ -73,7 +73,7 @@
 > (0 failed/notes/unverified), and all other gates green (see
 > [docs/V1_0_RELEASE_READINESS.md](docs/V1_0_RELEASE_READINESS.md) and
 > [docs/RELEASE_NOTES_v1.0.3.md](docs/RELEASE_NOTES_v1.0.3.md)). The parent
-> re-runs `make cleanroom`/`make package` on `D` before publishing and appends
+> re-runs `make cleanroom`/`make package` on `6f42241` before publishing and appends
 > the post-publication clean download verify and GitHub release URL in
 > "Post-publication clean download verify" below; neither is claimed by this
 > commit.
@@ -123,7 +123,7 @@ claims are not made from tiny loopback runs or warmed builds.
 | Plugin | AF_XDP datapath, AGPL-3.0, separate repository/process, optional | Separate; not required by core |
 | FL Beta | Full real gate PASS (6/6 scenarios, 445 PASS lines) + 2D orchestration 14/14 | **Accepted (Beta scope)**; remote/mTLS/WAN/plugin/full-model out of scope |
 | Packaging / install | `install.sh`, Docker/Compose, K8s/Helm, release artifacts, clean-room script | Implemented; clean-room 16/0/0 with Gateway; package-check/gateway-smoke/docker-smoke green |
-| Security / supply chain | mTLS package/wiring, SBOM, fuzz, signing/verify, rotation docs | Implemented; `make security` green; mTLS wired into both listeners (`make test-mtls-e2e` PASS); v1.0.2 signed/published; v1.0.3 released from `D` (`7051614` code/clean commit, manifest `dirty_tree: false`, pinned EC P-256 key, no private key); Lean proofs not started |
+| Security / supply chain | mTLS package/wiring, SBOM, fuzz, signing/verify, rotation docs | Implemented; `make security` green; mTLS wired into both listeners (`make test-mtls-e2e` PASS); v1.0.2 signed/published; v1.0.3 released from `6f42241` (`7051614` code/clean commit, manifest `dirty_tree: false`, pinned EC P-256 key, no private key); Lean proofs not started |
 | SDKs | Go/Rust/Python/TypeScript thin clients + conformance | Implemented; `make sdk-conformance` 9/9 |
 | GUI | Operator dashboard (`gui/`) | Implemented; `make test-gui` 10/10; see `docs/GUI.md` |
 
@@ -146,7 +146,7 @@ scale, or production readiness.
 | FL Beta | Full real gate PASS (6/6, 445 PASS lines, 0 failed/notes/unverified) + 2D 14/14, 0 failed, 2 notes | Real HF/PEFT trainer -> Go coordinator -> merged adapter -> GGUF -> llama.cpp engine; restart/auth/signature/tamper/negatives |
 | Gateway control plane | PASS (integration) | `make test-gateway`: 401 auth, routing/OpenAI shape, deterministic placement, fail-closed 503/no in-flight retry, failover to healthy replica, streaming `[DONE]`, audit redaction, metrics, admin key, federation/plugin status, no-workers/capacity, `/ready` |
 | Packaging / clean-room | PASS | `make package-check`, `make gateway-smoke`, `make docker-smoke`; `make cleanroom` 16 PASS / 0 FAIL / 0 SKIP with Gateway; install from tarball/source, Docker, K8s dry-run, Helm template |
-| Security / supply chain | PASS | `make security`: license self-test + 176-file gate, SBOM 3 files/1,043 components (521 core, 2 Go, 520 Rust), mTLS positive + 3 negatives, Go fuzz 204,549 execs/9 interesting, Rust bounded harness; rc.1 signed with a local key and SBOMs attached, fresh-release verify OK; v1.0.2 signed/published (commit `816f71f`, manifest `dirty_tree: false`); v1.0.0 signing dry-run/verify (9 artifacts) passes, tamper detected; v1.0.3 released from `D` (`7051614` code/clean commit; manifest `dirty_tree: false`, signed with the pinned EC P-256 key `B3:CB:33:04:...:DF:D5`, no private key) |
+| Security / supply chain | PASS | `make security`: license self-test + 176-file gate, SBOM 3 files/1,043 components (521 core, 2 Go, 520 Rust), mTLS positive + 3 negatives, Go fuzz 204,549 execs/9 interesting, Rust bounded harness; rc.1 signed with a local key and SBOMs attached, fresh-release verify OK; v1.0.2 signed/published (commit `816f71f`, manifest `dirty_tree: false`); v1.0.0 signing dry-run/verify (9 artifacts) passes, tamper detected; v1.0.3 released from `6f42241` (`7051614` code/clean commit; manifest `dirty_tree: false`, signed with the pinned EC P-256 key `B3:CB:33:04:...:DF:D5`, no private key) |
 | SDK conformance | PASS (9/9) | `make sdk-conformance`: Python 6/6 examples, 8/8 negatives, 9/9 integration; Go 6/6, 8/8, 15/15; Rust 6/6, 8/8, 40/40; TS 6/6, 8/8, 26/26 |
 | GUI | PASS (10/10) | `make test-gui`: self-contained dashboard, assets/endpoint wiring, public endpoints, auth both headers, nodes, optional plugin, federation + FL round, jobs, audit limit, unknown 404; headless screenshots and live Gateway proxy |
 | Gateway E2E | PASS twice | `bash scripts/gateway_e2e.sh`: built CP+Gateway+stub worker; auth/OpenAI/streaming/audit/metrics/federation; worker loss -> fail-closed 502/503 + Retry-After, no in-flight retry |
@@ -187,9 +187,9 @@ Phase 2 details and caveats live in [docs/PHASE2_TWO_NODE.md](docs/PHASE2_TWO_NO
 it contains `6e57194` (post-v1.0.2 code/hardening/chart/docs, including the
 Helm check script version fix), `7051614` (the code/clean commit, which makes
 the Helm coverage image check chart-version-aware), and the final docs-only
-commit `D` on top of `7051614`. `D` is the release commit, tag `v1.0.3`, and
+commit `6f42241` on top of `7051614`. `6f42241` is the release commit, tag `v1.0.3`, and
 packaging manifest commit (`dirty_tree: false`); the parent re-packages,
-re-signs, re-tags, and publishes from `D`. The post-v1.0.2 fixes recorded in
+re-signs, re-tags, and publishes from `6f42241`. The post-v1.0.2 fixes recorded in
 the tree:
 
 - **Gateway SSE buffering** — `statusRecorder.Flush()` now delegates to the
@@ -216,7 +216,7 @@ the tree:
   and `package.yml`; `actions/setup-go` added to the package cleanroom job.
 - **Docs alignment** — README/readiness/WBS/PHASE3/PHASE4/PHASE5/quickstart/
   clean-room/benchmarks aligned with v1.0.2 (`816f71f`), the post-v1.0.2 Helm
-  fix `d38e21d`, and the v1.0.3 release state (`D`, code/clean commit
+  fix `d38e21d`, and the v1.0.3 release state (`6f42241`, code/clean commit
   `7051614`, manifest `dirty_tree: false`); arm64/qemu not rerun here (prior
   qemu record PASS 2026-12-29).
 
@@ -311,7 +311,7 @@ See [docs/PHASE3_FL_CONTRACT.md](docs/PHASE3_FL_CONTRACT.md) and
 | 1 | Import Ghostlink/Proto, core/contract/CI, plugin boundary | Complete for import/contract |
 | 2 | 2-node split, failover, authz, single-node parity | Verified by separate gate; not in default CI |
 | 3 | FL Beta acceptance; plugin optional and measured | Full real gate PASS; Beta accepted (Beta scope) |
-| 4 | mTLS, focused Lean proofs, fuzzing, SBOM, signed releases | Complete for v1.0.0/v1.0.1/v1.0.2/v1.0.3: mTLS wired and e2e-tested, SBOM, fuzz, signing/verify; v1.0.2 signed/published (`816f71f`) and v1.0.3 released from `D` (`7051614` code/clean commit, manifest `dirty_tree: false`, pinned EC P-256 key, no private key); Helm Gateway fix `d38e21d` is in v1.0.3; Lean proofs not started |
+| 4 | mTLS, focused Lean proofs, fuzzing, SBOM, signed releases | Complete for v1.0.0/v1.0.1/v1.0.2/v1.0.3: mTLS wired and e2e-tested, SBOM, fuzz, signing/verify; v1.0.2 signed/published (`816f71f`) and v1.0.3 released from `6f42241` (`7051614` code/clean commit, manifest `dirty_tree: false`, pinned EC P-256 key, no private key); Helm Gateway fix `d38e21d` is in v1.0.3; Lean proofs not started |
 | 5 | Clean-room install and v1.0.x | v1.0.0/v1.0.1/v1.0.2/v1.0.3: install.sh, Docker/Compose, K8s/Helm, signed release artifacts, clean-room PASS |
 
 ```mermaid
@@ -512,7 +512,7 @@ by the tiny/loopback runs.
   `NOTICE` before redistributing. SBOM, mTLS (wired into both listeners and
   e2e-tested), fuzzing, and a signing/verify path are implemented (`make
   security`); v1.0.2 is signed/published with a pinned EC P-256 key, and **v1.0.3 is
-  released** from `D` (`7051614` code/clean commit, manifest `dirty_tree: false`),
+  released** from `6f42241` (`7051614` code/clean commit, manifest `dirty_tree: false`),
   including the post-v1.0.2 Helm Gateway fix `d38e21d`; the signing key is the
   same pinned EC P-256 key (fingerprint `B3:CB:33:04:...:DF:D5`) with no
   private key in the bundle. Lean proofs are not started. See [docs/PHASE4_SECURITY.md](docs/PHASE4_SECURITY.md).
@@ -536,7 +536,7 @@ untracked and mode `0600`. See [docs/SECURITY_ROTATION.md](docs/SECURITY_ROTATIO
 for the rotation record. Use GitHub private vulnerability reporting for security
 issues; this repository is not a production security audit. Phase 4 has mTLS
 wired into both listeners (`make test-mtls-e2e` PASS), SBOM, fuzzing, and a
-signing/verify path; Lean proofs are not started. v1.0.2 is signed/published; **v1.0.3 is released** from `D`
+signing/verify path; Lean proofs are not started. v1.0.2 is signed/published; **v1.0.3 is released** from `6f42241`
 (`7051614` code/clean commit, manifest `dirty_tree: false`) and includes the
 Helm Gateway coverage fix merged post-v1.0.2 in `d38e21d`.
 
@@ -550,7 +550,7 @@ Helm Gateway coverage fix merged post-v1.0.2 in `d38e21d`.
 - No clean-room claims from warmed builds; upstream inputs are pinned/frozen.
 - No throughput/latency numbers carried across models, hardware, or domains.
   Phase 2 numbers are functional loopback/CI evidence, not benchmarks.
-- v1.0.3 is released (signed/published from `D`, manifest `dirty_tree: false`),
+- v1.0.3 is released (signed/published from `6f42241`, manifest `dirty_tree: false`),
   but the repository is not a finished production release: the control
   plane/Gateway, packaging, security hooks, and SDKs are implemented and tested
   with fake/mock workers. Real llama.cpp inference is demonstrated through the
@@ -585,23 +585,23 @@ Helm Gateway coverage fix merged post-v1.0.2 in `d38e21d`.
   hardening is tracked in `docs/PHASE4_SECURITY.md` §8 (CI secret scanning,
   expiry monitoring, CRL/OCSP/internal CA, longer fuzz campaigns, dependency
   vulnerability scanning).
-- **Release state:** v1.0.2 (`816f71f`) and v1.0.3 (`D`, the docs-only commit
+- **Release state:** v1.0.2 (`816f71f`) and v1.0.3 (`6f42241`, the docs-only commit
   on top of the code/clean commit `7051614`) are signed/published, with manifest
   `dirty_tree: false`. The Helm fix `d38e21d` is included in v1.0.3 together
   with the `7051614` Helm check script fix.
 
-### Post-publication clean download verify (parent to fill)
+### Post-publication clean download verify
 
-`v1.0.3` is tagged `v1.0.3` and published from `D` (manifest
-`dirty_tree: false`; code/clean commit `7051614`). This commit does not claim
-the clean download verify or the GitHub release URL: the parent runs them after
-`D` and appends the results here.
+`v1.0.3` is tagged `v1.0.3` and published from `6f42241` (manifest
+`dirty_tree: false`; code/clean commit `7051614`). The clean download verify
+was run from the published GitHub release and passed.
 
-Status: **not run at commit `D`.**
-- Expected: 9 artifacts (three tarballs, `SHA256SUMS` + signature,
-  `packaging-manifest.json` + signature, `signing.crt`), verify exit 0, no
-  private key, manifest version `1.0.3`, commit `D`, `dirty_tree: false`.
-- Actual result / GitHub release URL: `<parent to fill>`
+Status: **PASS — clean download verified from the GitHub release.**
+- Actual: 13 release assets downloaded to a clean directory; `sha256sum -c
+  SHA256SUMS` all OK; `scripts/sign_release.sh --verify-only` exit 0 (9
+  artifacts, version 1.0.3, commit `6f42241`, `dirty_tree: false`); no
+  private key material.
+- GitHub release URL: https://github.com/rwilliamspbg-ops/Mohawk-Fabric/releases/tag/v1.0.3
 
 ---
 

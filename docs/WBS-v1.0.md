@@ -3,7 +3,7 @@
 Updated: 2026-12-29 (PST)
 Parent: Parent Orchestrator (desk-mini)
 Repo: `/home/ryan/Mohawk-Fabric` (branch `main`; `v1.0.0`, `v1.0.1`, `v1.0.2`,
-and `v1.0.3` tagged/published; v1.0.3 is the docs-only commit `D` on top of the
+and `v1.0.3` tagged/published; v1.0.3 is the docs-only commit `6f42241` on top of the
 code/clean commit `7051614`, manifest `dirty_tree: false`; the Helm Gateway
 coverage fix `d38e21d` merged post-v1.0.2 and ships in v1.0.3)
 
@@ -21,9 +21,9 @@ coverage fix `d38e21d` merged post-v1.0.2 and ships in v1.0.3)
 | GUI | Implemented: read-only dashboard + mock/static server + 10-check smoke + screenshots | `gui/`, `docs/GUI.md`; `make test-gui` 10/10 |
 | Packaging / clean-room | Implemented: install.sh, Docker/Compose, K8s/Helm, release build/check, clean-room; Helm Gateway coverage post-v1.0.2 | `install.sh`, `Dockerfile`, `deploy/`, `docs/PHASE5_INSTALL.md`; `make package-check` |
 | Helm Gateway coverage | PASS (`d38e21d`, in v1.0.3) | `make helm-gateway-check` exit 0: default 2/2 no Gateway; enabled 3/3 + Secret + Job; `scripts/helm_gateway_check.sh`; `7051614` makes the check chart-version-aware |
-| Security / supply chain | Implemented: mTLS wired/e2e, SBOM, fuzz, signing/verify, AGPL gate | `security/`, `fuzz/`, `scripts/sbom.py`, `scripts/sign_release.sh`; `make security` exit 0; v1.0.2 and v1.0.3 signed/published (`D`) |
+| Security / supply chain | Implemented: mTLS wired/e2e, SBOM, fuzz, signing/verify, AGPL gate | `security/`, `fuzz/`, `scripts/sbom.py`, `scripts/sign_release.sh`; `make security` exit 0; v1.0.2 and v1.0.3 signed/published (`6f42241`) |
 | SDKs / docs | Implemented: Go/Rust/Python/TS clients + conformance + operator/architecture/benchmark/clean-room docs | `sdk/`, `docs/SDK.md`; `make sdk-conformance` 9/9 mock; `make sdk-conformance-live` 24/24 |
-| Release state | v1.0.2 signed/published from `816f71f`, manifest `dirty_tree: false`; v1.0.3 released from `D` (docs-only on `7051614`), manifest `dirty_tree: false`, pinned EC P-256 key, no private key | `release/1.0.2-signed` and the v1.0.3 bundle from `D`, GitHub releases; Helm fix `d38e21d` + `7051614` Helm check fix in v1.0.3 |
+| Release state | v1.0.2 signed/published from `816f71f`, manifest `dirty_tree: false`; v1.0.3 released from `6f42241` (docs-only on `7051614`), manifest `dirty_tree: false`, pinned EC P-256 key, no private key | `release/1.0.2-signed` and the v1.0.3 bundle from `6f42241`, GitHub releases; Helm fix `d38e21d` + `7051614` Helm check fix in v1.0.3 |
 
 Important: the prompt's "control plane is a skeleton" was true for the original
 :8080 process, but not for the FL coordinator. Agent A has since replaced the
@@ -274,7 +274,7 @@ output, sample usage snippets, open risks, cross-agent needs.
       33/33 + fallback 9/9, CI Helm v3.16.3/setup-go/permissions, docs alignment
 - [x] FL Beta full real gate rerun 2026-12-29: `make fl-beta-full` 6/6, 445 PASS
       lines, 0 failed/notes/unverified (provisioned `/tmp/flvenv312` + CPU llama.cpp)
-- [x] v1.0.3: clean package/sign/tag/publish from `D` (docs-only on `7051614`) including `d38e21d` and the `7051614` Helm check fix; manifest `dirty_tree: false`, signed/published
+- [x] v1.0.3: clean package/sign/tag/publish from `6f42241` (docs-only on `7051614`) including `d38e21d` and the `7051614` Helm check fix; manifest `dirty_tree: false`, signed/published
 - [ ] Phase 2 (`make phase2`) rerun or explicitly re-documented as a separate
       RPC/GGUF harness (not invoked in this integration)
 - [x] README/PRODUCT_SCOPE status tables reflect actual state; no marketing
@@ -283,6 +283,6 @@ output, sample usage snippets, open risks, cross-agent needs.
 - [x] Clean-room fresh-machine install PASS; verified inference through the
       Gateway via `make gateway-e2e-real` (real GGUF, non-production loopback)
 - [x] v1.0.2 release notes/checklist recorded (signed/published, `816f71f`);
-      v1.0.3 released from `D` (`7051614` code/clean commit, manifest
+      v1.0.3 released from `6f42241` (`7051614` code/clean commit, manifest
       `dirty_tree: false`) with `docs/RELEASE_NOTES_v1.0.3.md` and this
       checklist updated

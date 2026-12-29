@@ -24,7 +24,7 @@ Current security state:
   secret store/HSM and are never committed; v1.0.0–v1.0.3 were signed with a
   persistent pinned EC P-256 key on the operator host (local, not KMS/HSM/OIDC),
   and no key is committed. The post-v1.0.2 Helm fixes `d38e21d` and
-  `7051614` are in v1.0.3, signed/published from `D` (`dirty_tree: false`).
+  `7051614` are in v1.0.3, signed/published from `6f42241` (`dirty_tree: false`).
 - The optional remote plugin remains post-v1.0 and mTLS-only. There are no
   production WAN, full-model FL, or remote-plugin claims in this document or in
   the core release path.
