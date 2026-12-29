@@ -13,7 +13,7 @@ a mock loopback micro-benchmark; it is labeled as such everywhere it appears.
 | FL Beta gates | functional acceptance: trainer → coordinator → adapter → engine | functional Beta scope, not throughput/quality |
 | `sdk/bench/smoke.py` (`make bench-smoke`) | loopback chat latency/ops against the deterministic mock, plus example JSON parse throughput | machine-specific microbenchmark |
 | `scripts/bench_edge.py` (`make bench-edge`) | real control plane + Gateway + deterministic stub: 100 sequential, 64 requests at concurrency 1/8/32, >=128 backlog probe | machine-specific microbenchmark; stub only, no inference |
-| `scripts/bench_real.py` (`make bench-real`) | Gateway vs direct OpenAI-compatible upstream: warm, paired/interleaved, streaming TTFT, concurrency sweep | machine-specific microbenchmark; the v1.0.5 run is INCONCLUSIVE (mixed/faster signals), not a product claim |
+| `scripts/bench_real.py` (`make bench-real`) | Gateway vs direct OpenAI-compatible upstream: warm, paired/interleaved, streaming TTFT, concurrency sweep | machine-specific microbenchmark; two 2026-12-29 runs (one INCONCLUSIVE, one COMPARED) disagree on direction, so there is no consistent product difference |
 | `benches/` | imported Ghostlink/criterion benches (upstream code) | upstream tooling, not product claims |
 
 There is no product benchmark suite that asserts a number for the fabric as a
@@ -219,8 +219,10 @@ Raw logs from this run (Desk-mini local paths): `/tmp/mf-verify.log`,
   Go 1.26.8; Python 3.14.4; Rust/cargo 1.96.0.
 - Real upstream: Ollama `qwen2.5-coder:3b` (Q4_K_M, ~1.9 GB) on
   127.0.0.1:11434, reached through the real bridge worker for the Gateway path.
-- Branch `docs/v1.0.5-status-bench-tooling`; edge run at commit 292d26d, real
-  run at d5a0279 (final median-text/exit-code fix). Date 2026-12-29.
+- Branch `docs/v1.0.5-status-bench-tooling`; the recorded edge/real runs were
+  made on the pre-squash commits 292d26d/d5a0279 (median-text/exit-code fixes).
+  Final harness commit 06d4b03 adds runtime key generation only (no metric-
+  affecting change). Date 2026-12-29.
 
 ### 7.4 `make bench-edge` result (2026-12-29, commit 292d26d)
 
