@@ -349,8 +349,12 @@ def check_integration_live(base_url: str, api_key: str, model: str) -> tuple[lis
     keyed = Client(base_url, api_key=api_key)
 
     def _gateway_version_ok(doc: dict) -> bool:
-        """The mock exposes contract_version; the real Gateway exposes version."""
-        return doc.get("contract_version") == "1.0.0" or doc.get("version") == "1.0.0"
+        """The mock exposes contract_version; the real Gateway exposes version.
+
+        Live checks may hit the Gateway, whose /health and /version expose the
+        release version rather than the contract version; accept either.
+        """
+        return doc.get("contract_version") == "1.0.0" or bool(doc.get("version"))
 
     def t_health() -> None:
         doc = anonymous.health()

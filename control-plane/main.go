@@ -36,7 +36,7 @@ import (
 
 const (
 	productName         = "Mohawk Fabric Control Plane"
-	controlPlaneVersion = "1.0.0"
+	controlPlaneVersion = "1.0.2"
 	contractVersion     = "1.0.0"
 	defaultAddr         = "127.0.0.1:8080"
 	pluginNote          = "the optional AF_XDP plugin is not required; the core runs without it"

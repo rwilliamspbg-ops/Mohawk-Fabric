@@ -1,16 +1,16 @@
-# Mohawk Fabric v1.0.1 — Release Readiness Report
+# Mohawk Fabric v1.0.2 — Release Readiness Report
 
 Date: 2026-12-29 (PST)
-Repo: `/home/ryan/Mohawk-Fabric` (`main`; `v1.0.0` signed and published, and
-`v1.0.1` packages the `/v1/models` fix and is signed/published from the v1.0.1
-release commit recorded in its `manifest.json`; pre-release `v1.0.0-rc.1` also
-exists)
+Repo: `/home/ryan/Mohawk-Fabric` (`main`; `v1.0.0` and `v1.0.1` signed and
+published, and `v1.0.2` packages the signing-script default fix and is
+signed/published from the v1.0.2 release commit recorded in its `manifest.json`;
+pre-release `v1.0.0-rc.1` also exists)
 Scope: Apache-2.0 core; optional separate AGPL-3.0 AF_XDP plugin; FL Beta only
 (tiny/LoRA, 2–3 LAN clients).
 
-**Verdict: v1.0.1 — patch release with the `/v1/models` fix; integration,
-real-inference E2E, mTLS, packaging, arm64 qemu execution, and live SDK
-conformance are green.** The Gateway/control plane, packaging, security hooks,
+**Verdict: v1.0.2 — patch release with the signing-script default fix;
+integration, real-inference E2E, mTLS, packaging, arm64 qemu execution, and live
+SDK conformance are green.** The Gateway/control plane, packaging, security hooks,
 SDKs, and GUI work are implemented; real inference now runs through the Gateway
 against a GGUF model via a thin bridge adapter (`make gateway-e2e-real`, PASS),
 mTLS is wired into both listeners (`make test-mtls-e2e`, PASS, including the
@@ -19,10 +19,12 @@ under qemu-user (`make test-arm64-qemu`), and all four SDK suites run against a
 real Gateway (`make sdk-conformance-live`, 24/24 core checks; mock 9/9). v1.0.0
 was packaged with `dirty_tree: false`, signed with the pinned EC P-256 key
 (fingerprint `B3:CB:33:04:...:DF:D5`), and published with 9 signed artifacts;
-v1.0.1 re-signs the fixed tree with the same key. Remaining: Helm Gateway
-coverage, native arm64 hardware, and toolchain/SBOM depth notes. See §4 and §6.
-A GitHub pre-release `v1.0.0-rc.1` was published 2026-12-28 with a local EC
-P-256 signature and attached SBOMs.
+v1.0.1 re-signs the fixed tree with the same key, and v1.0.2 re-signs with the
+same key using the fixed signing default (VERSION resolved from the release
+VERSION file, so no 0.1.0 mislabel). Remaining: Helm Gateway coverage, native
+arm64 hardware, and toolchain/SBOM depth notes. See §4 and §6. A GitHub
+pre-release `v1.0.0-rc.1` was published 2026-12-28 with a local EC P-256
+signature and attached SBOMs.
 
 ---
 
@@ -151,8 +153,10 @@ a test failure.
    `signing.crt`. Rotation is documented in `docs/SECURITY_ROTATION.md`; the key
    is a local pinned key, not KMS/HSM/OIDC. v1.0.1 was re-signed with the same
    pinned key after the `/v1/models` fix; its bundle is `release/1.0.1-signed`
-   (commit/dirty flag recorded in its manifest), and the v1.0.0 bundle remains
-   available.
+   (commit/dirty flag recorded in its manifest). v1.0.2 re-signs with the same
+   key using the fixed signing default (VERSION resolved from the release
+   VERSION file); its bundle is `release/1.0.2-signed`, and the v1.0.0/v1.0.1
+   bundles remain available.
 5. **RESOLVED (post-release) — arm64 execution via qemu-user.** `make
    test-arm64-qemu` runs the released arm64 control plane + Gateway under
    qemu-aarch64 with a mock worker; it PASSes (both binaries execute, `/ready`
@@ -182,6 +186,9 @@ a test failure.
    `control-plane/internal/gateway/server.go` with regression test
    `TestOpenAIModelsZeroCreatedUsesNow`; `make test-gateway` passes. Fixed and
    shipped in v1.0.1 (this release, signed/published); v1.0.0 predates the fix.
+   The live harness waits for the control plane `/health`; the SDK live
+   health/version checks accept the Gateway's release `version` (the Gateway
+   exposes `version`, not `contract_version`), while mock checks stay strict.
 8. **SBOM/fuzzing scope.** SBOM covers workspace/manifests, not container-image
    or binary build provenance; fuzzing is bounded/deterministic, not exhaustive.
    No CRL/OCSP/revocation, HSM, or production CA governance; lab PKI only.
@@ -262,11 +269,11 @@ and exits non-zero on hard failures. SKIPs are reported, not passed.
 
 ## 6. Go / no-go recommendation
 
-**v1.0.1 is the current release: packaged, signed, and published with the
-`/v1/models` fix.** One explicit deferral remains (Helm Gateway coverage) plus
-the sharded-planning-only scope decision. Real inference, mTLS, arm64 qemu
-execution, and live SDK conformance are green. If Helm Gateway coverage is
-retained as a release blocker, gate the next tag on it.
+**v1.0.2 is the current release: packaged, signed, and published with the
+signing-script default fix.** One explicit deferral remains (Helm Gateway
+coverage) plus the sharded-planning-only scope decision. Real inference, mTLS,
+arm64 qemu execution, and live SDK conformance are green. If Helm Gateway
+coverage is retained as a release blocker, gate the next tag on it.
 
 Release mechanics, assuming the deferrals are accepted:
 

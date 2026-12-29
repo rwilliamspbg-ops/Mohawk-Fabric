@@ -543,7 +543,7 @@ fn check_integration_live(base: &str, api_key: &str, model: &str, harness: &mut 
                 .ok()
                 .and_then(|value| value.get("version"))
                 .and_then(Value::as_str)
-                == Some("1.0.0"));
+                .is_some_and(|version| !version.is_empty()));
     harness.record(health_ok, format!("health: {health:?}"));
 
     let version = anonymous.version();
@@ -558,7 +558,7 @@ fn check_integration_live(base: &str, api_key: &str, model: &str, harness: &mut 
             .ok()
             .and_then(|value| value.get("version"))
             .and_then(Value::as_str)
-            == Some("1.0.0");
+            .is_some_and(|version| !version.is_empty());
     let version_ok = version_ok
         && version
             .as_ref()
