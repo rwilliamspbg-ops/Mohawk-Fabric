@@ -590,9 +590,12 @@ Helm Gateway coverage fix merged post-v1.0.2 in `d38e21d`.
   PASS 6/6 scenarios, 445 PASS lines, 0 failed/notes/unverified
   (`make fl-beta-full`). Those paths are author-local, not committed; `/tmp` is
   tmpfs and can be pressured/evicted, so a clean host needs `make fl-real-env`
-  plus a llama.cpp build with the LoRA converter. Full Phase 2 (`make phase2`)
-  is still not rerun in this integration and remains a separate RPC/GGUF
-  harness; native arm64 hardware is not run (qemu-user only).
+  plus a llama.cpp build with the LoRA converter. Full Phase 2 (`make phase2`: failover/authz/parity) was rerun
+  2026-12-29 on loopback CPU with `stories15M-q4_0.gguf` and the llama.cpp
+  1.1.1-dev build: failover/authz PASS, parity 3/3 trials (model id, exact
+  content, usage, genuine two-worker RPC split, same build). Loopback/CPU
+  only — not a hardware/GPU/LAN/latency/throughput test; native arm64
+  hardware is not run (qemu-user only).
 - **GUI routes (resolved this pass):** `/api/jobs` (admin-gated,
   audit-derived/completed-only, limit/cap, no fabrication) and
   `/api/federation/rounds/latest` (client-key-only, returns the coordinator
