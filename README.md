@@ -356,9 +356,9 @@ python3 scripts/two_node_lan.py \
 
 Recorded 2026-12-29: PASS, layers RPC0=4/RPC1=3, both endpoints have non-zero
 model/KV buffers, content identical to the full-model baseline. Median of 3
-after warm-up: LAN 1366 ms / 11.71 tok/s; full baseline on B 28.5 ms /
-561.98 tok/s; loopback split 45.9 ms / 348.91 tok/s. The cross-LAN number is
-~48x the baseline and ~30x loopback for this 24M-param model because the
+after warm-up: LAN 1585 ms / 10.09 tok/s; full baseline on B 26.1 ms /
+612.81 tok/s; loopback split 44.8 ms / 357.53 tok/s. The cross-LAN number is
+~61x the baseline and ~35x loopback for this 24M-param model because the
 measured B↔A RTT (11-19 ms) dominates per-token RPC round trips; this is a
 correctness/topology result, not a throughput claim. See
 [`docs/lan-split/`](docs/lan-split/) for the topology, exact commands, raw

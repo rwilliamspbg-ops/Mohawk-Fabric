@@ -1,0 +1,225 @@
+{
+  "schema": "mf-lan-split-v1",
+  "timestamp": "2026-12-29T21:47:26.790762+00:00",
+  "host": "Desk-Mini",
+  "repo_commit": "c64a98c59ebeeb68882b9026356c72a3bdca3920",
+  "model": "/home/ryan/Ghostlink/models/stories15M-q4_0.gguf",
+  "topology": {
+    "coordinator_host": "10.0.0.29",
+    "coordinator_port": 56257,
+    "rpc_host": "10.0.0.87",
+    "rpc_ports": [
+      5600,
+      5601
+    ],
+    "worker_mode": "remote",
+    "non_loopback": true
+  },
+  "split": {
+    "tensor_split": "4,3,0",
+    "ctx_size": 128,
+    "max_tokens": 16,
+    "prompt": "Reply with exactly: OK"
+  },
+  "runs": {
+    "full_baseline": {
+      "label": "full_baseline",
+      "mode": "full",
+      "coordinator": "http://10.0.0.29:38931",
+      "rpc_endpoints": [],
+      "tensor_split": null,
+      "log": "docs/lan-split/logs/full_baseline.log",
+      "status": "PASS",
+      "error": null,
+      "layers": {},
+      "buffers_mib": {},
+      "device_ports": {},
+      "content": "Suddenled, a big, scary monster appeared in front of",
+      "usage": {
+        "completion_tokens": 16,
+        "prompt_tokens": 34,
+        "total_tokens": 50,
+        "prompt_tokens_details": {
+          "cached_tokens": 33
+        }
+      },
+      "ttft_ms": 3.6,
+      "latency_ms": 26.1,
+      "completion_tok_s": 612.81,
+      "finish_reason": "length",
+      "trials": 3,
+      "trial_latencies_ms": [
+        26.1,
+        25.5,
+        26.2
+      ],
+      "trial_ttfts_ms": [
+        3.8,
+        3.2,
+        3.6
+      ],
+      "trial_tok_s": [
+        612.81,
+        627.59,
+        610.71
+      ]
+    },
+    "loopback_split": {
+      "label": "loopback_split",
+      "mode": "local",
+      "coordinator": "http://127.0.0.1:42137",
+      "rpc_endpoints": [
+        "127.0.0.1:50467",
+        "127.0.0.1:44535"
+      ],
+      "tensor_split": "4,3,0",
+      "log": "docs/lan-split/logs/loopback_split.log",
+      "status": "PASS",
+      "error": null,
+      "layers": {
+        "RPC0": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "RPC1": [
+          4,
+          5,
+          6
+        ]
+      },
+      "buffers_mib": {
+        "127.0.0.1:44535-kv": 0.56,
+        "127.0.0.1:44535-model": 10.41,
+        "127.0.0.1:50467-kv": 1.12,
+        "127.0.0.1:50467-model": 2.14
+      },
+      "device_ports": {},
+      "endpoint_buffers_mib": {
+        "127.0.0.1:44535": {
+          "kv": 0.56,
+          "model": 10.41
+        },
+        "127.0.0.1:50467": {
+          "kv": 1.12,
+          "model": 2.14
+        }
+      },
+      "content": "Suddenled, a big, scary monster appeared in front of",
+      "usage": {
+        "completion_tokens": 16,
+        "prompt_tokens": 34,
+        "total_tokens": 50,
+        "prompt_tokens_details": {
+          "cached_tokens": 33
+        }
+      },
+      "ttft_ms": 4.2,
+      "latency_ms": 44.8,
+      "completion_tok_s": 357.53,
+      "finish_reason": "length",
+      "trials": 3,
+      "trial_latencies_ms": [
+        52.9,
+        44.6,
+        44.8
+      ],
+      "trial_ttfts_ms": [
+        4.2,
+        5.7,
+        3.9
+      ],
+      "trial_tok_s": [
+        302.18,
+        358.54,
+        357.53
+      ]
+    },
+    "lan_split": {
+      "label": "lan_split",
+      "mode": "remote",
+      "coordinator": "http://10.0.0.29:56257",
+      "rpc_endpoints": [
+        "10.0.0.87:5600",
+        "10.0.0.87:5601"
+      ],
+      "tensor_split": "4,3,0",
+      "log": "docs/lan-split/logs/lan_split.log",
+      "status": "PASS",
+      "error": null,
+      "layers": {
+        "RPC0": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "RPC1": [
+          4,
+          5,
+          6
+        ]
+      },
+      "buffers_mib": {
+        "10.0.0.87:5600-kv": 1.12,
+        "10.0.0.87:5600-model": 2.14,
+        "10.0.0.87:5601-kv": 0.56,
+        "10.0.0.87:5601-model": 10.41
+      },
+      "device_ports": {},
+      "endpoint_buffers_mib": {
+        "10.0.0.87:5600": {
+          "kv": 1.12,
+          "model": 2.14
+        },
+        "10.0.0.87:5601": {
+          "kv": 0.56,
+          "model": 10.41
+        }
+      },
+      "content": "Suddenled, a big, scary monster appeared in front of",
+      "usage": {
+        "completion_tokens": 16,
+        "prompt_tokens": 34,
+        "total_tokens": 50,
+        "prompt_tokens_details": {
+          "cached_tokens": 33
+        }
+      },
+      "ttft_ms": 83.1,
+      "latency_ms": 1585.1,
+      "completion_tok_s": 10.09,
+      "finish_reason": "length",
+      "trials": 3,
+      "trial_latencies_ms": [
+        1494.9,
+        1585.1,
+        1593.5
+      ],
+      "trial_ttfts_ms": [
+        63.6,
+        123.2,
+        83.1
+      ],
+      "trial_tok_s": [
+        10.7,
+        10.09,
+        10.04
+      ]
+    }
+  },
+  "comparison": {
+    "content_matches_baseline": true,
+    "baseline_content": "Suddenled, a big, scary monster appeared in front of",
+    "lan_content": "Suddenled, a big, scary monster appeared in front of",
+    "latency_ms_lan_vs_baseline": 1559.0,
+    "latency_ratio_lan_vs_baseline": 60.732,
+    "loopback_latency_ms": 44.8,
+    "lan_latency_ms": 1585.1,
+    "lan_over_loopback_ms": 1540.3,
+    "lan_vs_loopback_ratio": 35.382
+  },
+  "blockers": [],
+  "pass": true
+}

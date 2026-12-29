@@ -1,9 +1,11 @@
 # Cross-LAN split inference — direct llama.cpp RPC (not the Gateway)
 
-Status: **PASS** on 2026-12-29. Coordinator on B (Linux, 10.0.0.29); two
-`ggml-rpc-server` workers on A/WSL (Windows 10.0.0.87, WSL Ubuntu) reached
-through an A-side TCP relay. Machine-readable result:
-[`results.json`](results.json).
+Status: **PASS** on 2026-12-29 (code commit `c64a98c59ebeeb68882b9026356c72a3bdca3920`;
+the results JSON's `repo_commit` is that commit). Coordinator on B (Linux,
+10.0.0.29); two `ggml-rpc-server` workers on A/WSL (Windows 10.0.0.87, WSL
+Ubuntu) reached through an A-side TCP relay. Machine-readable result:
+[`results.json`](results.json); raw logs in [`logs/`](logs/), including
+`network.txt` with RTT/topology constraints.
 
 This is a direct llama.cpp tensor split. It does not use the Mohawk Fabric
 Gateway, control plane, placement, auth, or failover paths, and it makes no
@@ -43,12 +45,12 @@ Windows/A side, as specified.
 | Coordinator layer assignments | RPC0=4 (layers 0-3), RPC1=3 (layers 4-6) |
 | Both relay endpoints model+KV buffers | 5600: 2.14 MiB model / 1.12 MiB KV; 5601: 10.41 / 0.56 |
 | Content == full-model baseline | PASS (identical text) |
-| LAN latency (median of 3 after warm-up) | 1366 ms, TTFT 98 ms, 11.71 tok/s |
-| Full-model baseline on B | 28.5 ms, 561.98 tok/s |
-| Loopback split control (local workers) | 45.9 ms, 348.91 tok/s |
+| LAN latency (median of 3 after warm-up) | 1585 ms, TTFT 83 ms, 10.09 tok/s |
+| Full-model baseline on B | 26.1 ms, 612.81 tok/s |
+| Loopback split control (local workers) | 44.8 ms, 357.53 tok/s |
 | Blockers | none |
 
-The cross-LAN split is correct but ~48x the full-model baseline and ~30x the
+The cross-LAN split is correct but ~61x the full-model baseline and ~35x the
 loopback split for this 24M-param/7-layer model. The measured B↔A RTT
 (11-19 ms) dominates: the tiny model does not amortize per-token RPC round
 trips. This is a correctness/topology result, not a throughput claim; a larger
