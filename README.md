@@ -95,6 +95,7 @@ scale, or production readiness.
 | --- | --- | --- |
 | CI / core checks | Green | `make verify` (lint, Go/Rust tests, contract hashes/schema/examples, core license gate) |
 | 2-node split inference | PASS | `make two-node`: two RPC workers, 7 layers split 4/3, real layer/buffer logs, HTTP 200, expected content/usage; rerun 2026-12-29 with `stories15M-q4_0` (log `/tmp/two-node-run.log`) |
+| Cross-LAN split inference (direct RPC) | PASS | B coordinator 10.0.0.29 -> A/WSL workers via A relay 10.0.0.87:5600/5601; layers 4/3; both endpoints model/KV buffers; content == full baseline; 2026-12-29; see `docs/lan-split/` |
 | Worker failover | PASS default (supervisor) | `make failover`: in-flight 503 `rpc_failover`, worker/coordinator replacement, follow-up 200; 3/3. Raw coordinator SIGABRT remains exit 1 by design via `--mode raw` |
 | API-key authz | PASS | `make authz`: missing/wrong key 401, correct key 200, `/health` public 200 in this build; 3/3 |
 | Single-node parity | PASS | `make parity` `--trials 3`: identical model id/content/usage, genuine split evidence |
@@ -318,6 +319,51 @@ make phase2
 The scripts accept the same paths through their flags; see the individual docs
 for defaults, timeouts, `--mode raw`, `--kill-worker`, and other options.
 `make phase2` runs failover, authz, and parity.
+
+### Cross-LAN split inference (direct llama.cpp RPC, not the Gateway)
+
+This runs a direct llama.cpp tensor split with the coordinator on one host and
+two `ggml-rpc-server` workers on another, reached through an A-side TCP relay
+when the workers are in WSL (whose loopback is not routable from the coordinator).
+It does not use the Mohawk Fabric Gateway/control plane/contract and makes no
+claim about them.
+
+Recorded topology: coordinator on B (Linux, 10.0.0.29) with
+`--rpc 10.0.0.87:5600,5601`; an A-side Windows TCP relay forwards those ports
+to WSL Ubuntu on 127.0.0.1:5555/5556; tensor split `4,3,0` (4 layers on one RPC
+device, 3 on the other, 0 local). The harness verifies both endpoints carry
+model/KV buffers, two RPC devices receive layers, and the chat content matches
+a full-model baseline on B. It also runs a loopback control for comparison.
+
+```sh
+# On A/WSL: two ggml-rpc-server workers on 127.0.0.1:5555/5556 (same build/libs/model)
+# On A/Windows: A-side TCP relay 10.0.0.87:5600 -> 127.0.0.1:5555, 5601 -> 5556
+python3 relay.py 0.0.0.0 5600 127.0.0.1 5555 relay-5600.log
+python3 relay.py 0.0.0.0 5601 127.0.0.1 5556 relay-5601.log
+
+# On B:
+python3 scripts/two_node_lan.py \
+  --model ~/Ghostlink/models/stories15M-q4_0.gguf \
+  --llama-server ~/.local/llama/src/build/bin/llama-server \
+  --rpc-server ~/.local/llama/src/build/bin/ggml-rpc-server \
+  --tensor-split 4,3,0 --ctx-size 128 \
+  --coordinator-host 10.0.0.29 \
+  --rpc-host 10.0.0.87 --rpc-ports 5600,5601 \
+  --compare-baseline --loopback-control --trials 3 \
+  --require-non-loopback --log-dir /tmp/mf-lan-logs \
+  --json-out /tmp/mf-lan-results.json
+```
+
+Recorded 2026-12-29: PASS, layers RPC0=4/RPC1=3, both endpoints have non-zero
+model/KV buffers, content identical to the full-model baseline. Median of 3
+after warm-up: LAN 1366 ms / 11.71 tok/s; full baseline on B 28.5 ms /
+561.98 tok/s; loopback split 45.9 ms / 348.91 tok/s. The cross-LAN number is
+~48x the baseline and ~30x loopback for this 24M-param model because the
+measured B↔A RTT (11-19 ms) dominates per-token RPC round trips; this is a
+correctness/topology result, not a throughput claim. See
+[`docs/lan-split/`](docs/lan-split/) for the topology, exact commands, raw
+logs, results JSON, and limitations (direct llama.cpp RPC only, no Gateway,
+plain TCP, CPU-only, log label quirk).
 
 Run the FL Beta gates (separate from default `make verify`/CI; the full real
 gate needs an HF/PEFT Python environment and a llama.cpp checkout):
