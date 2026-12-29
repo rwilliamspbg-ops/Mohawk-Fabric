@@ -255,3 +255,60 @@ gateway-e2e-real:
 # start. Requires openssl/curl and builds the Go binaries.
 test-mtls-e2e:
 	@bash scripts/test_mtls_e2e.sh
+
+# --- Docs/tooling PR: benchmark harnesses + preflight (append-only) ---------
+# Additive and reversible: removes only this block. Does not modify Go/Rust,
+# the bridge/contract, packaging, or existing targets. bench-edge is a stub
+# microbenchmark (no model inference); bench-real is a Gateway-vs-direct
+# microbenchmark against a real upstream. Neither is a product benchmark.
+.PHONY: bench-edge bench-real preflight verify-full
+
+# Edge microbenchmark: real control plane + Gateway + deterministic stub worker,
+# 100 sequential + 64 requests at concurrency 1/8/32, and a >=128 backlog probe.
+# Writes build/bench/edge.json with claim_level/microbenchmark/non-claims.
+bench-edge:
+	@$(PY) scripts/bench_edge.py --out build/bench/edge.json
+
+# Real-inference microbenchmark: Gateway vs the direct OpenAI-compatible upstream
+# (same model/prompt/max_tokens), warm, paired/interleaved, streaming TTFT, and
+# a concurrency sweep. Starts CP + real bridge worker + Gateway by default and
+# requires a model at --direct-url (default Ollama 11434). Writes
+# build/bench/real.json; marks INCONCLUSIVE (never a product claim) if the
+# proxied path is faster or the harness is confounded.
+bench-real:
+	@$(PY) scripts/bench_real.py --start-stack --out build/bench/real.json
+
+# Toolchain/Helm/Docker preflight with actionable errors. Helm is required by
+# make verify; Docker is optional for verify but required by verify-full.
+preflight:
+	@set -e; \
+	missing=0; \
+	for tool in python3 go cargo make; do \
+		  if command -v $$tool >/dev/null 2>&1; then \
+		    case $$tool in \
+		      go) ver=$$(go version 2>&1 | head -1) ;; \
+		      *) ver=$$($$tool --version 2>&1 | head -1) ;; \
+		    esac; \
+		    echo "OK   $$tool: $$ver"; \
+		  else \
+		    echo "ERROR: missing required tool: $$tool (install it or fix PATH)"; missing=1; \
+		  fi; \
+		done; \
+		if command -v helm >/dev/null 2>&1; then \
+		  echo "OK   helm: $$(helm version --short 2>/dev/null || helm version)"; \
+		else \
+		  echo "ERROR: helm not found on PATH (required by make verify); install Helm 3.13+ or add its directory to PATH (for example /tmp/helmbin)"; missing=1; \
+		fi; \
+	if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then \
+	  echo "OK   docker: $$(docker --version)"; \
+	elif command -v docker >/dev/null 2>&1; then \
+	  echo "WARN docker found but the daemon is not responding; make docker-smoke/verify-full will fail"; \
+	else \
+	  echo "WARN docker not found; make verify does not need Docker, but make docker-smoke/verify-full do"; \
+	fi; \
+	exit $$missing
+
+# Full gate: verify (includes the loud Helm check) plus the Docker smoke.
+# Requires a running Docker daemon; fails loudly if it is unavailable.
+verify-full: verify docker-smoke
+	@echo "verify-full: OK"

@@ -1,5 +1,13 @@
 # Mohawk Fabric v1.0.3 — Release Readiness Report
 
+> **Historical (2026-12-29).** This report covers the v1.0.3 release and the
+> v1.0.4 candidate. v1.0.4 (`816c572`) and v1.0.5 (`d866540`) are signed,
+> published, and tagged; v1.0.5 is the latest release. Use the current status
+> in `docs/PRODUCT_SCOPE.md` (v1.0.5 addendum) and `docs/WBS-v1.0.md` (v1.0.5
+> addendum, release checklist) for post-v1.0.5 work. This file is retained for
+> the historical v1.0.3/v1.0.4-candidate record and should not be treated as
+> the current release gate.
+
 Date: 2026-12-29 (PST)
 Repo: `/home/ryan/Mohawk-Fabric` (`main`; `v1.0.0`, `v1.0.1`, `v1.0.2`, and
 `v1.0.3` signed and published). v1.0.2 is from commit `816f71f` and is recorded
