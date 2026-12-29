@@ -1,8 +1,10 @@
 package gateway
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +14,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"mohawk-fabric/control-plane/internal/placement"
 )
@@ -987,5 +990,128 @@ func TestGatewayReady(t *testing.T) {
 	down := doJSON(t, handler, http.MethodGet, "/ready", nil, "", "")
 	if down.Code != http.StatusServiceUnavailable {
 		t.Errorf("/ready after worker loss = %d, want 503", down.Code)
+	}
+}
+
+// TestGatewayStreamsIncrementally guards the statusRecorder flush delegation:
+// a recorder that hides http.Flusher buffers the upstream SSE and delivers it
+// only after the worker completes, which would silently turn streaming into a
+// buffered response.
+func TestGatewayStreamsIncrementally(t *testing.T) {
+	const chunkCount = 4
+	const chunkDelay = 500 * time.Millisecond
+	want := "chunk-0 chunk-1 chunk-2 chunk-3 "
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			_, _ = w.Write([]byte(`{"status":"ok"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			t.Errorf("upstream response writer does not implement Flusher")
+			return
+		}
+		for index := 0; index < chunkCount; index++ {
+			payload, err := json.Marshal(map[string]any{
+				"id":      "upstream-stream",
+				"object":  "chat.completion.chunk",
+				"created": time.Now().Unix(),
+				"model":   "fake",
+				"choices": []any{map[string]any{
+					"index":         0,
+					"delta":         map[string]any{"content": fmt.Sprintf("chunk-%d ", index)},
+					"finish_reason": nil,
+				}},
+			})
+			if err != nil {
+				t.Errorf("marshal chunk: %v", err)
+				return
+			}
+			fmt.Fprintf(w, "data: %s\n\n", payload)
+			flusher.Flush()
+			time.Sleep(chunkDelay)
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+		flusher.Flush()
+	}))
+	defer upstream.Close()
+
+	node := Node{NodeID: "w1", URL: upstream.URL, Transport: "ggml-rpc", MaxLayers: 8, MaxModelBytes: 100000, Healthy: true}
+	_, handler := newTestGateway(t, []Node{node}, []Model{modelNamed("m1", "sha256:m1", 8, 1000)})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+
+	body, err := json.Marshal(chatPayload("m1", "hello", true))
+	if err != nil {
+		t.Fatalf("marshal request: %v", err)
+	}
+	req, err := http.NewRequest(http.MethodPost, server.URL+"/v1/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-API-Key", testAPIKey)
+
+	client := &http.Client{Timeout: 10 * time.Second}
+	start := time.Now()
+	response, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("stream request: %v", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", response.StatusCode)
+	}
+
+	scanner := bufio.NewScanner(response.Body)
+	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+	var content strings.Builder
+	firstChunk := time.Duration(0)
+	gotDone := false
+	for scanner.Scan() {
+		line := scanner.Text()
+		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		payload := strings.TrimPrefix(line, "data: ")
+		if payload == "[DONE]" {
+			gotDone = true
+			break
+		}
+		var chunk struct {
+			Choices []struct {
+				Delta struct {
+					Content string `json:"content"`
+				} `json:"delta"`
+			} `json:"choices"`
+		}
+		if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
+			t.Fatalf("decode chunk %q: %v", payload, err)
+		}
+		if len(chunk.Choices) == 0 {
+			continue
+		}
+		content.WriteString(chunk.Choices[0].Delta.Content)
+		if firstChunk == 0 {
+			firstChunk = time.Since(start)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatalf("read stream: %v", err)
+	}
+	if !gotDone {
+		t.Errorf("stream has no terminal [DONE]")
+	}
+	if firstChunk == 0 {
+		t.Fatalf("no content chunk received")
+	}
+	if limit := chunkCount * chunkDelay / 2; firstChunk > limit {
+		t.Errorf("first chunk arrived after %v of a %v stream; the Gateway buffered the upstream response", firstChunk, chunkCount*chunkDelay)
+	}
+	if got := content.String(); got != want {
+		t.Errorf("streamed content = %q, want %q", got, want)
 	}
 }

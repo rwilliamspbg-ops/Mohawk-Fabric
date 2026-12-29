@@ -38,8 +38,8 @@ that is verified, and keep the door open for the rest."
 | Component | What it does | What it does not do |
 | --- | --- | --- |
 | Contract (`bridge/`) | Defines messages and artifact shapes; hash manifest pins v1.0.0 | Does not move tensors or define model weights |
-| Control plane (Go) | Health/version/status, and (in Phase 3) the FL coordinator; Gateway adds API-key routing/audit/metrics when present | Not a production WAN orchestrator in this repository |
-| Gateway (:8000, in progress) | Stable subset: health/version/models/chat, optional status; API-key auth and audit/metrics planned/implemented by Agent A | Not an inference engine; does not train |
+| Control plane (Go) | Health/version/status, and the integrated FL coordinator proxy (FL rounds remain in `cmd/federationd`); Gateway adds API-key routing/audit/metrics | Not a production WAN orchestrator in this repository |
+| Gateway (:8000, implemented) | Stable subset: health/version/models/chat, optional status, API-key auth, audit/metrics, fail-closed routing | Not an inference engine; does not train |
 | Engine/worker (Rust Ghostlink, llama.cpp `ggml-rpc`) | Executes inference; external workers are external images/binaries | Not bundled by this repo; no model weights bundled |
 | Plugin (AF_XDP, AGPL-3.0) | Optional fast datapath; localhost Unix socket by default | Not required; separate repo/release/process; remote plugin is post-v1.0/mTLS-only |
 | FL Beta (tiny/LoRA) | Aggregates tiny adapter vectors across 2-3 LAN clients; coordinator verifies/selects/aggregates/publishes | No full-model training, pre-training, WAN, or throughput claims |
@@ -85,8 +85,10 @@ The project uses functional gates, not marketing claims:
 
 These are functional evidence on tiny/loopback setups. They do not establish
 throughput, latency, scale, WAN behavior, or production readiness. The FL full
-real gate is documented as passing from an earlier environment; the SDK effort
-did not rerun it and this document does not claim a fresh PASS.
+real gate is documented PASS 6/6 and was rerun on 2026-12-29 with 445 PASS
+lines (0 failed/notes/unverified) after provisioning `/tmp/flvenv312` and the
+CPU llama.cpp build; SDK live conformance is 24/24 core integration checks
+(mock 9/9).
 
 ## Trust, license, and data boundaries
 
@@ -130,8 +132,10 @@ did not rerun it and this document does not claim a fresh PASS.
 ## FAQ
 
 **Is this a production inference platform?** Not claimed as such. It is a
-verified scaffold/harness with a documented Beta scope and an in-progress
-production surface. Use it for evaluation and controlled local/LAN experiments.
+verified local inference fabric with a documented Beta scope and implemented
+control plane/Gateway/packaging; production WAN, full-model FL, and native
+arm64 hardware are not claimed. Use it for evaluation and controlled
+local/LAN experiments.
 
 **Does it need the AF_XDP plugin?** No. The core builds and runs without it;
 the plugin is optional and separately licensed.
@@ -146,4 +150,4 @@ page for the big picture.
 
 **What would change this page?** Evidence from the real Gateway, clean-room
 install, security phase, or a scope decision. Status tables are updated with
-commands/results, not adjectives.
+evidence and re-run dates, not adjectives.

@@ -3,11 +3,11 @@
 
 Scans source and manifest/lockfile extensions. Generated build/dist output and
 vendor trees are skipped because they are not source or first-party manifests.
-The one generated release packaging manifest that explicitly documents the
-separate AGPL plugin as "not bundled" is excluded; every other file under
-release/ (including source) is still scanned. Documentation prose is not
-scanned: it may discuss licensing without containing a copyleft license file
-or dependency entry.
+A packaging manifest is exempt only when it explicitly documents the separate
+AGPL plugin as "not bundled"/"separate repository"; a manifest that merely
+names an AGPL license (for example as a dependency) is still scanned.
+Documentation prose is not scanned: it may discuss licensing without containing
+a copyleft license file or dependency entry.
 """
 
 import fnmatch
@@ -17,18 +17,34 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SKIP_DIRS = {".git", "target", "build", "dist", "node_modules", "vendor"}
-# C's generated release/1.0.0/packaging-manifest.json records the separate AGPL
-# plugin as "not bundled"; it is packaging metadata, not core source. It is the
-# only exempt path. AGPL elsewhere under release/ (e.g. a leaked source file)
-# is still caught.
+# Release packaging metadata documents the separate AGPL plugin as
+# "not bundled"; it is the only exempt path, and only when it says so.
 EXCLUDE_PATTERNS = ("release/*/packaging-manifest.json",)
+NON_BUNDLED_MARKERS = (
+    "not bundled",
+    "not shipped",
+    "not included",
+    "separate repository",
+    "separate plugin",
+    "separate process",
+)
 EXTENSIONS = {".rs", ".go", ".toml", ".mod", ".sum", ".lock", ".json", ".yaml", ".yml"}
 NEEDLES = ("agpl-3.0", "agpl-3.0-or-later", "affero gnu", "gnu affero")
 
 
+def is_non_bundled_declaration(text: str) -> bool:
+    """True only for packaging metadata that documents the plugin as external."""
+    lowered = text.lower()
+    if "agpl" not in lowered:
+        return False
+    return any(marker in lowered for marker in NON_BUNDLED_MARKERS)
+
+
 def excluded(path: pathlib.Path, root: pathlib.Path) -> bool:
     rel = path.relative_to(root)
-    return any(fnmatch.fnmatch(str(rel), pattern) for pattern in EXCLUDE_PATTERNS)
+    if not any(fnmatch.fnmatch(str(rel), pattern) for pattern in EXCLUDE_PATTERNS):
+        return False
+    return is_non_bundled_declaration(path.read_text(errors="ignore"))
 
 
 def scan(root: pathlib.Path) -> tuple[list[tuple[pathlib.Path, list[str]]], int]:
@@ -62,9 +78,19 @@ def self_test() -> int:
             '{"plugin": "AGPL-3.0-or-later, separate repository/process, not bundled"}\n'
         )
         (root / "release" / "1.0.0" / "evil.rs").write_text("// AGPL-3.0 leaked source\n")
+        (root / "release" / "1.0.1").mkdir()
+        # Same filename, no non-bundled marker: must be scanned, not exempted.
+        (root / "release" / "1.0.1" / "packaging-manifest.json").write_text(
+            '{"plugin": "AGPL-3.0-or-later"}\n'
+        )
         failures, _ = scan(root)
         leaked = {str(path.relative_to(root)) for path, _ in failures}
-        if not {"leak.rs", "manifest.yaml", "release/1.0.0/evil.rs"} <= leaked:
+        if not {
+            "leak.rs",
+            "manifest.yaml",
+            "release/1.0.0/evil.rs",
+            "release/1.0.1/packaging-manifest.json",
+        } <= leaked:
             print("license gate self-test FAIL: manifest/lockfile/source leak not detected", file=sys.stderr)
             return 1
         if "notes.md" in leaked:

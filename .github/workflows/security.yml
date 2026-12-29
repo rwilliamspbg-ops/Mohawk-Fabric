@@ -81,6 +81,22 @@ jobs:
           make test-mtls
           make mtls-demo
 
+  mtls-e2e-refusals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+
+      - name: mTLS end-to-end (both listeners require client certs; TLS-without-CA refuses to start)
+        run: make test-mtls-e2e
+
+      - name: Fail-closed negatives (publish before complete -> 409, no artifact)
+        run: python3 scripts/fl_beta_acceptance.py --build-wait 120
+
   sign-release:
     runs-on: ubuntu-latest
     steps:

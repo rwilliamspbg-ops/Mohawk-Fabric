@@ -1,31 +1,45 @@
-# Mohawk Fabric v1.0.2 — Release Readiness Report
+# Mohawk Fabric v1.0.3 — Release Readiness Report
 
 Date: 2026-12-29 (PST)
-Repo: `/home/ryan/Mohawk-Fabric` (`main`; `v1.0.0` and `v1.0.1` signed and
-published, and `v1.0.2` packages the signing-script default fix and is
-signed/published from the v1.0.2 release commit recorded in its `manifest.json`;
-pre-release `v1.0.0-rc.1` also exists)
+Repo: `/home/ryan/Mohawk-Fabric` (`main`; `v1.0.0`, `v1.0.1`, `v1.0.2`, and
+`v1.0.3` signed and published). v1.0.2 is from commit `816f71f` and is recorded
+in its `manifest.json`; v1.0.3 is from the docs-only commit `6f42241` on top of the
+code/clean commit `7051614`, and its packaging manifest records `6f42241` with
+`dirty_tree: false`. The Helm Gateway coverage fix (`d38e21d`, PR #6) merged
+after v1.0.2 and ships in v1.0.3; `7051614` makes the Helm coverage image check
+chart-version-aware. Pre-release `v1.0.0-rc.1` also exists.
+
 Scope: Apache-2.0 core; optional separate AGPL-3.0 AF_XDP plugin; FL Beta only
 (tiny/LoRA, 2–3 LAN clients).
 
-**Verdict: v1.0.2 — patch release with the signing-script default fix;
-integration, real-inference E2E, mTLS, packaging, arm64 qemu execution, and live
-SDK conformance are green.** The Gateway/control plane, packaging, security hooks,
+**Verdict: v1.0.3 — released; v1.0.2 remains published.** Integration,
+real-inference E2E, mTLS, packaging, arm64 qemu execution, and live SDK
+conformance are green. The Gateway/control plane, packaging, security hooks,
 SDKs, and GUI work are implemented; real inference now runs through the Gateway
 against a GGUF model via a thin bridge adapter (`make gateway-e2e-real`, PASS),
 mTLS is wired into both listeners (`make test-mtls-e2e`, PASS, including the
 Gateway→control-plane mTLS link and fail-closed startup), arm64 binaries execute
-under qemu-user (`make test-arm64-qemu`), and all four SDK suites run against a
-real Gateway (`make sdk-conformance-live`, 24/24 core checks; mock 9/9). v1.0.0
-was packaged with `dirty_tree: false`, signed with the pinned EC P-256 key
+under qemu-user (`make test-arm64-qemu`, recorded PASS 2026-12-29; not rerun in
+this pass because `qemu-aarch64-static` is absent, exit 2), and all four
+SDK suites run against a real Gateway (`make sdk-conformance-live`, 24/24 core
+checks; mock 9/9). v1.0.0 was packaged with `dirty_tree: false`, signed with the pinned EC P-256 key
 (fingerprint `B3:CB:33:04:...:DF:D5`), and published with 9 signed artifacts;
-v1.0.1 re-signs the fixed tree with the same key, and v1.0.2 re-signs with the
-same key using the fixed signing default (VERSION resolved from the release
-VERSION file, so no 0.1.0 mislabel). Remaining: native
-arm64 hardware, and toolchain/SBOM depth notes. Helm Gateway coverage is
-resolved (chart templates + cleanroom check; see item 5). See §4 and §6. A GitHub
+v1.0.1 re-signs the fixed tree with the same key, v1.0.2 re-signs with the same
+key using the fixed signing default (VERSION resolved from the release VERSION
+file, so no 0.1.0 mislabel), and **v1.0.3 is released from the docs-only commit
+`6f42241` on top of the code/clean commit `7051614`** (Helm coverage image check made
+chart-version-aware), with the packaging manifest recording `6f42241` and
+`dirty_tree: false`. Remaining: native arm64 hardware (qemu is not native),
+toolchain/SBOM depth notes, and the Phase 2 harness (not rerun in this
+integration). The FL Beta full real gate was rerun 2026-12-29 after
+provisioning `/tmp/flvenv312` and the CPU llama.cpp build: PASS 6/6 scenarios,
+445 PASS lines, 0 failed/notes/unverified (205 scenario checks). Helm Gateway
+coverage is resolved in `d38e21d` (post-v1.0.2) and the `7051614` Helm check
+fix is in v1.0.3. See §4 and §6. A GitHub
 pre-release `v1.0.0-rc.1` was published 2026-12-28 with a local EC P-256
-signature and attached SBOMs.
+signature and attached SBOMs. The post-publication clean download verify and
+GitHub release URL are run by the parent after `6f42241` and are recorded in
+"Post-publication clean download verify" below; this report does not claim them.
 
 ---
 
@@ -43,12 +57,15 @@ signature and attached SBOMs.
 | Docs | API/control-plane, Phase 4/5, packaging dependencies, operator quickstart, outsider architecture, benchmarks, clean-room companion, SDK, WBS, this report | `docs/` |
 
 **Not claimed:** sharded/multi-node tensor-split **execution** through the
-Gateway (planning only; v1.0 executes full-model replicas); production WAN;
-full-model FL/pre-training; final clean-tag signed release; arm64 execution
-(cross-built ELF only, not executed); production security audit. Real inference
-through the Gateway is now demonstrated (`make gateway-e2e-real`) with a real
-GGUF model via a thin bridge adapter to an OpenAI-compatible upstream; mTLS is
-wired and e2e-tested.
+Gateway (planning only; v1.0/v1.0.3 execute full-model replicas); production
+WAN; full-model FL/pre-training; native arm64 hardware (arm64 binaries execute
+under qemu-user; qemu is not native hardware); clean-tag build/publish of
+post-v1.0.2 changes beyond v1.0.3 itself; production security audit. v1.0.2 and
+v1.0.3 are packaged, signed, and published from clean commits with
+`dirty_tree: false` (`816f71f` and `6f42241`, respectively).
+Real inference through the Gateway is now demonstrated (`make gateway-e2e-real`)
+with a real GGUF model via a thin bridge adapter to an OpenAI-compatible
+upstream; mTLS is wired and e2e-tested.
 
 ---
 
@@ -56,26 +73,35 @@ wired and e2e-tested.
 
 | Command | Result | Notes |
 | --- | --- | --- |
-| `make verify` | **exit 0** | lint (rustfmt/clippy `-D warnings`, go vet), Go+Rust tests, contract 6 examples/8 artifacts, license gate 169 files |
-| `make test-gateway` | **exit 0** | auth missing/wrong 401, routing/OpenAI shape, deterministic placement, fail-closed no in-flight retry (worker hit count 1), failover to healthy replica, streaming SSE/`[DONE]`, validation, audit redaction, metrics, admin key, federation/plugin status, no-workers/capacity, `/ready`; placement parity with Rust error strings |
+| `make verify` | **exit 0** | lint (rustfmt/clippy `-D warnings`, go vet), Go+Rust tests, contract 6 examples/8 artifacts, license gate 176 files |
+| `make test-gateway` | **exit 0** | auth missing/wrong 401, routing/OpenAI shape, deterministic placement, fail-closed no in-flight retry (worker hit count 1), failover to healthy replica, streaming SSE/`[DONE]` incl. `TestGatewayStreamsIncrementally` (`statusRecorder.Flush` delegation), validation, audit redaction, metrics, admin key, federation/plugin status, no-workers/capacity, `/ready`; placement parity with Rust error strings |
+| `make two-node` | **exit 0** | rerun 2026-12-29: `stories15M-q4_0`, two RPC workers, 4/3 layer split (7 layers), content/usage present; log `/tmp/two-node-run.log` |
+| Post-v1.0.2 fixes (`6e57194`) | **exit 0 / PASS** | Gateway `statusRecorder.Flush` + incremental streaming regression; SDK live harness port preflight/`require_alive`/version==VERSION; license content-aware exemption self-test (a manifest naming AGPL without a "not bundled" marker is scanned); CI Helm v3.16.3/setup-go/permissions; docs alignment |
 | `make gateway-e2e-real` | **exit 0** | real inference through the real Gateway: qwen2.5-coder:3b via an OpenAI-compatible upstream and `scripts/real_worker.py` bridge adapter; non-stream and SSE `[DONE]` both contain the model answer ("Paris"), usage present, worker-loss fail-closed 502/503 + `Retry-After: 2` with no in-flight retry; no stub content in real mode |
 | `make test-mtls-e2e` | **exit 0** | control plane and Gateway require client certs (no-cert rejected), valid cert accepted, Gateway→control-plane https mTLS link returns `/api/federation/status` 200, and a Gateway with TLS but no client CA refuses to start (fail-closed) |
 | `make test-gui` | **exit 0, 10/10** | self-contained HTML, assets/endpoint wiring, public endpoints, auth 401/200 with both headers, 3-node shape, optional plugin, federation + FL round 2/3, 3 jobs, audit limit, unknown 404 |
+| `gui/test_live_proxy.py` | **33/33 passed, 0 failed** | trusted (no `GATEWAY_ADMIN_KEY`) and strict (`GATEWAY_ADMIN_KEY` set) live proxy matrices plus fixture scenarios; asserts `/api/jobs` and `/api/federation/rounds/latest` 404 and the audit/no-round fallbacks |
+| `node gui/test_client_fallback.js` | **9/9 checks passed** | real `gui/js/api.js` + `gui/js/app.js` in a DOM stub against the live proxy; strict mode expects the X-Admin-Key 401 note |
+| `scripts/sdk_conformance_live.sh` preflight | exit 0 | refuses in-use ports, `require_alive` per process, Gateway `/version` == `VERSION`; mock suite remains strict 9/9 |
 | `scripts/gateway_e2e.sh` | **PASS twice** | builds CP+Gateway+stub worker; asserts auth/routing/OpenAI/streaming/audit/metrics/federation-disabled; stops worker and asserts fail-closed 502/503 + `Retry-After: 2` + `/ready` 503. Uses ephemeral ports; a stale clean-room control plane on :18081 caused one false 502 before the fix. Real mode: `GATEWAY_E2E_REAL_WORKER=1` starts the bridge adapter and asserts real model output; `GATEWAY_E2E_WORKER_URL` uses an external worker and skips only the fail-closed phase (not owned by the script) |
 | `make gateway-smoke` | exit 0 | release-built CP+Gateway+stub worker: health/version, auth, node/model registration, `/v1/models`, chat completion, `/ready` |
 | `make docker-smoke` | **exit 0** | Docker build/smoke: CP+Gateway+mock worker, auth 401, registration, `/ready`, `/v1/models`, chat, non-root |
 | `make sdk-conformance` | **exit 0, 9/9** | Python 6/6 examples, 8/8 negatives, 9/9 integration; Go 6/6, 8/8, 15/15; Rust 6/6, 8/8, 40/40; TS 6/6, 8/8, 26/26; per-SDK test suites and compile checks |
-| `make security` | **exit 0** | license self-test + 169-file gate; SBOM 3 files/1,043 components (521 core, 2 Go, 520 Rust); mTLS demo PASS + 3 negative paths; Go fuzz 204,549 execs/9 interesting, no crash; Rust bounded harness no panic; signing dry-run + verify OK |
+| `make security` | **exit 0** | license self-test + 176-file gate (0 hits); SBOM 3 files/1,043 components (521 core, 2 Go, 520 Rust); mTLS demo PASS + 3 negative paths; Go fuzz 204,549 execs/9 interesting, no crash; Rust bounded harness no panic; signing dry-run + verify OK |
 | rc.1 release signing/SBOM | **PASS** | persistent local EC P-256 key; 13-artifact manifest; fresh GitHub release `--verify-only` OK; SBOM 3 files/1,043 components; no private key in release |
 | Final release signing dry-run | **PASS** | `VERSION=1.0.0` sign/verify over `release/1.0.0` (9 artifacts, manifest OK); tampered copy detected; ephemeral key, not for publication |
-| `make package-check` | **exit 0** | current `release/1.0.0` (control-plane + Gateway): tarball checksums/layout/no weights/paths, amd64+arm64 ELF, Gateway full-stack smoke with mock worker |
-| `make cleanroom` | **PASS (0 failures / 0 skips) with Gateway** | rerun 2026-12-29; log `deploy/evidence/clean-room.log`; includes tarball Gateway install, Docker CP+Gateway, kubectl optional gateway, Helm (default 2/2 and enabled 3/3 + Secret/Job), and weight/AGPL/path scans; release check includes the Gateway full-stack smoke |
-| Real Phase 2 / FL full real | **not rerun** | host lacks `llama-server`/`ggml-rpc` and `/tmp/flvenv312`; documented PASS is carried from prior work (`make phase2`, `make fl-beta-full` require those prerequisites) |
+| `make package-check` | **exit 0** | current `release/1.0.2` (control-plane + Gateway): tarball checksums/layout/no weights/paths, amd64+arm64 ELF, Gateway full-stack smoke with mock worker |
+| `make helm-gateway-check` | **exit 0** | default render 2 Deployments/2 Services/0 Jobs/no Gateway; enabled render 3 Deployments/3 Services/1 Job/1 Secret; Gateway core image, MF_SERVICE=gateway, :8000, CP URL, secret refs, `/ready`/`/health`, registration Job |
+| `make test-arm64-qemu` | **not rerun here** | prior record PASS 2026-12-29: released arm64 CP+Gateway under qemu-aarch64, `/ready` 200, full chat completion with usage; native hardware not run. This pass fails at preflight because `qemu-aarch64-static` is absent (exit 2); the script defaults to the v1.0.0 tarball, so a current check needs `ARM64_TARBALL=release/1.0.2-signed/mohawk-control-plane_1.0.2_linux_arm64.tar.gz` |
+| `make cleanroom` | **PASS (0 failures / 0 skips) with Gateway** | rerun 2026-12-29; log `deploy/evidence/clean-room.log`; includes tarball Gateway install, Docker CP+Gateway, kubectl optional gateway, Helm (default 2/2 and enabled 3/3 + Secret/Job), and weight/AGPL/path scans; release check uses 1.0.2 artifacts and includes the Gateway full-stack smoke |
+| Real Phase 2 / FL full real | Phase 2 **not rerun in this integration**; FL full real **RERUN PASS 6/6, 445 PASS lines, 0 failed/notes/unverified** | `make phase2` needs a separate RPC-enabled llama.cpp/GGUF harness (not invoked here). `make fl-beta-full` rerun 2026-12-29 after provisioning `/tmp/flvenv312` (Python 3.14, torch 2.16.0+cpu, transformers 5.27.1, peft 0.22.0) and `/home/ryan/.local/llama/src/build/bin/llama-server` + `convert_lora_to_gguf.py`; per-scenario summary 46/39/43/10/23/44 (205 checks); log `/tmp/fl-full-run.log` |
 
 The new Gateway/packaging/security/SDK gates above were rerun by the Parent after
-all sub-agent edits. The Phase 2 and FL full-real gates were not rerun because
-their external prerequisites are absent; that is a prerequisite limitation, not
-a test failure.
+all sub-agent edits. The FL full real gate was rerun 2026-12-29 after
+provisioning `/tmp/flvenv312` and the CPU llama.cpp build (`make fl-beta-full`:
+6/6, 445 PASS lines, 0 failed/notes/unverified). Phase 2 (`make phase2`) is not
+rerun in this integration; it remains a separate RPC/GGUF harness. That is a
+harness scope limitation, not a test failure.
 
 ---
 
@@ -85,7 +111,11 @@ a test failure.
 
 - [x] Control plane `:8080` replaces the skeleton; strict registry/placement/federation proxy; `docs/CONTROL_PLANE.md`
 - [x] Gateway `:8000` auth/routing/audit/metrics/OpenAI API; `docs/API.md`
-- [x] Integration tests with fake worker; fail-closed/no-retry; streaming; audit/metrics/admin/ready
+- [x] Integration tests with fake worker; fail-closed/no-retry; streaming (incl.
+      `TestGatewayStreamsIncrementally` guarding `statusRecorder.Flush`);
+      audit/metrics/admin/ready
+- [x] 2-node split inference rerun 2026-12-29 (`make two-node`, exit 0:
+      `stories15M-q4_0`, 4/3 layer split, content/usage)
 - [x] `make verify` and `make test-gateway` green; `gateway_e2e.sh` PASS
 - [x] Real-inference end-to-end through Gateway with a GGUF model: `make gateway-e2e-real` PASS (qwen2.5-coder:3b via a thin bridge adapter to an OpenAI-compatible upstream; non-stream + SSE + worker-loss fail-closed)
 
@@ -94,33 +124,41 @@ a test failure.
 - [x] `install.sh`, Dockerfile/Compose, K8s, Helm, release build/check, clean-room script; `package.py` builds/smokes both `mohawk-control-plane` and `mohawk-gateway`; `docs/PHASE5_INSTALL.md` covers the Gateway
 - [x] `make package-check`, `make gateway-smoke`, and `make docker-smoke` green; packaging manifest includes the Gateway component
 - [x] Full clean-room PASS (0 failures / 0 skips) with Gateway (rerun 2026-12-29)
-- [ ] Clean build from a clean commit/tag (current release manifest records `dirty_tree: true`)
+- [x] v1.0.2 clean build/tag/sign/publish: manifest records `dirty_tree: false`
+- [x] Helm fix `d38e21d` clean package/sign/tag/publish for v1.0.3 (release commit `6f42241`, docs-only on `7051614`; manifest `dirty_tree: false`, signed/published)
 
 ### P1 — GUI
 
 - [x] Dashboard, 10-check smoke, `docs/GUI.md`, headless screenshots, live Gateway proxy
-- [ ] Confirm Gateway `/api/jobs` and `/api/federation/rounds/latest` (or keep documented fallbacks)
+- [x] Live proxy gate `gui/test_live_proxy.py` 33/33 (trusted + strict + fixtures)
+      and `gui/test_client_fallback.js` 9/9; SDK live harness preflight
+      (port-in-use refusal, `require_alive`, Gateway `/version` == VERSION)
+- [x] Gateway `/api/jobs` and `/api/federation/rounds/latest` remain undefined;
+      documented fallbacks (`/api/audit`, no-round message) are implemented and
+      `make test-gui` passes 10/10 (non-blocking)
 
 ### P1 — security / supply chain
 
 - [x] mTLS package/lab PKI/rotation tooling, SBOM, fuzz, signing/verify, AGPL gate, Phase 4 docs
 - [x] `make security` green (dry-run signing)
 - [x] Wire mTLS into Gateway/control plane (`control-plane/internal/tlscfg` + both mains); `make test-mtls-e2e` PASS: both listeners require client certs, the Gateway→CP https link works, and TLS-without-CA refuses to start
-- [x] Sign the final clean artifact set with a pinned key/OIDC flow; verify and publish (pinned EC P-256 key, fingerprint `B3:CB:33:04:...:DF:D5`, bundle `release/1.0.0-signed`, verify OK)
-- [x] Arm64 execution via qemu-user — PASS 2026-12-29 (`make test-arm64-qemu`): released arm64 CP+Gateway run, `/ready` 200, chat completion with usage; native hardware not run. Helm Gateway coverage is resolved in this change (see item 5).
+- [x] Sign the final clean artifact set with a pinned key/OIDC flow; verify and publish (pinned EC P-256 key, fingerprint `B3:CB:33:04:...:DF:D5`, bundle `release/1.0.2-signed`, verify OK; v1.0.2 is tagged/published)
+- [x] Arm64 execution via qemu-user — recorded PASS 2026-12-29 (`make test-arm64-qemu`): released arm64 CP+Gateway run, `/ready` 200, chat completion with usage; native hardware not run; not rerun here because `qemu-aarch64-static` is absent (exit 2). Helm Gateway coverage is resolved post-v1.0.2 in `d38e21d` (not in v1.0.2; see item 5).
 
 ### P1 — SDKs / docs / FL polish
 
 - [x] Go/Rust/Python/TS clients + conformance + mock + docs; `make sdk-conformance` 9/9
-- [ ] Cross-SDK run against the real Gateway `:8000` — DEFERRED: mock-based conformance remains the CI gate; a live cross-SDK run is post-v1.0. The real Gateway E2E exercises the same wire contract with a real model, and the mock path stays for offline CI.
-- [ ] FL Beta remains within tiny/LoRA/2–3 LAN scope; no WAN/full-model claims
+- [x] Cross-SDK live conformance against a real CP+Gateway+worker: `make sdk-conformance-live` 24/24 core integration checks (6/6 per SDK); mock-only fault injection stays in the mock suite
+- [x] FL Beta full real gate rerun 2026-12-29 after provisioning `/tmp/flvenv312` + CPU llama-server: `make fl-beta-full` 6/6, 445 PASS lines, 0 failed/notes/unverified (per-scenario summary 46/39/43/10/23/44; fast 2D 14/14, 2 notes)
+- [x] FL Beta remains within tiny/LoRA/2–3 LAN scope; no WAN/full-model claims (scope guardrail)
 
 ### Parent / release mechanics
 
 - [x] Decide scope for sharded execution: planning-only; tensor-split execution is post-v1.0, and PRODUCT_SCOPE/README say so.
-- [ ] Clean commit, `make package`, `make security` on final artifacts, `make cleanroom`
-- [ ] Sign final set, verify, tag `v1.0.0`, publish notes
-- [ ] Update README/phase tables/WBS with final counts and sign-off
+- [x] v1.0.2 clean commit, `make package`, `make security` on final artifacts, `make cleanroom`, sign/verify/tag/publish (manifest `dirty_tree: false`)
+- [x] Post-v1.0.2 fixes (`6e57194`) verified: Gateway SSE Flush/incremental streaming regression; SDK harness preflight/version assertion; license content-aware exemption/self-test; GUI live 33/33 + fallback 9/9; CI Helm v3.16.3/setup-go/permissions; docs alignment
+- [x] Helm fix `d38e21d` clean package/sign/tag/publish for v1.0.3 (release commit `6f42241`, docs-only on top of the code/clean commit `7051614`, which includes the Helm check script version fix; code/hardening/chart/docs in `6e57194`; clean `make package`/`package-check`/`docker-smoke`/`gateway-smoke`/`cleanroom` and `make fl-beta-full` re-run; v1.0.3 released)
+- [x] Update README/phase tables/WBS/release notes with v1.0.2 counts and the v1.0.3 released state (`6f42241`, code/clean commit `7051614`); FL full real gate rerun 6/6 (445 PASS lines) on `7051614`
 
 ---
 
@@ -144,7 +182,8 @@ a test failure.
    client-certificate material. `make test-mtls-e2e` PASSes: no-cert rejection
    on both servers, valid-cert acceptance, the Gateway→CP https mTLS link, and
    fail-closed startup when TLS has no CA. Remote plugin remains post-v1.0/mTLS-only.
-4. **SIGNED AND PUBLISHED — final clean-tag signing/publishing.** The release
+4. **SIGNED AND PUBLISHED — clean-tag packaging done for v1.0.0–v1.0.3;
+   v1.0.3 is from `6f42241` (docs-only on `7051614`).** Each release
    commit (recorded in the bundle's `manifest.json`) was packaged with
    `dirty_tree: false`, signed with the persistent pinned EC P-256 key
    (certificate fingerprint `B3:CB:33:04:B1:D5:07:B9:C7:09:52:EF:6A:C8:54:AC:AF:65:67:5A:C7:5C:A3:22:D2:3B:83:CB:90:E0:DF:D5`),
@@ -157,14 +196,19 @@ a test failure.
    (commit/dirty flag recorded in its manifest). v1.0.2 re-signs with the same
    key using the fixed signing default (VERSION resolved from the release
    VERSION file); its bundle is `release/1.0.2-signed`, and the v1.0.0/v1.0.1
-   bundles remain available.
+   bundles remain available. v1.0.3 is signed/published from `6f42241` (the docs-only
+   commit on top of `7051614`) with the same 9-artifact bundle shape, pinned
+   EC P-256 key, and no private key in the bundle; the parent records the
+   bundle path at packaging.
 5. **RESOLVED (post-release) — arm64 execution via qemu-user.** `make
    test-arm64-qemu` runs the released arm64 control plane + Gateway under
-   qemu-aarch64 with a mock worker; it PASSes (both binaries execute, `/ready`
-   200, full chat completion with usage). Validated 2026-12-29, after the
-   v1.0.0 tag; released artifacts unchanged. Native arm64 hardware is still not
-   run here.
-   **RESOLVED (post-v1.0.2, this change) — Helm Gateway coverage.** The chart
+   qemu-aarch64 with a mock worker; the prior record (2026-12-29) shows it
+   PASSing (both binaries execute, `/ready` 200, full chat completion with
+   usage). It was not rerun in this integration pass: `qemu-aarch64-static` is
+   absent (preflight exit 2), and the script defaults to the v1.0.0 tarball, so
+   a current check needs `ARM64_TARBALL=release/1.0.2-signed/…arm64.tar.gz`.
+   Native arm64 hardware is still not run here.
+   **RESOLVED (post-v1.0.2, merged `d38e21d`) — Helm Gateway coverage.** The chart
    now renders the Gateway when `gateway.enabled=true`: the core image with
    MF_SERVICE=gateway (:8000), a placeholder secret (replace before use or use
    an ExternalSecret/SealedSecret), and a one-shot registration Job that
@@ -172,7 +216,9 @@ a test failure.
    `scripts/helm_gateway_check.sh` (and the cleanroom) assert the default
    2/2 and the enabled 3/3 + Secret/Job, including the core image, CP URL,
    secret refs, probes, and registration endpoints. `make helm-gateway-check`
-   passes. The optional plain manifests remain an alternative.
+   passes (exit 0). This change is **not in v1.0.2** and ships in v1.0.3;
+   `7051614` makes the coverage check chart-version-aware, so the 1.0.3 chart
+   bump passes. The optional plain manifests remain an alternative.
 6. **GUI endpoint gaps (non-blocking for delivery).** The dashboard is delivered
    and passes 10/10 against the mock and a live Gateway proxy, but it falls back
    to `/api/audit` when `/api/jobs` is absent and shows a no-round message when
@@ -191,19 +237,37 @@ a test failure.
    without `created_at`, which the Rust SDK's u64 parser rejected. Fixed in
    `control-plane/internal/gateway/server.go` with regression test
    `TestOpenAIModelsZeroCreatedUsesNow`; `make test-gateway` passes. Fixed and
-   shipped in v1.0.1 (this release, signed/published); v1.0.0 predates the fix.
+   shipped in v1.0.1 (signed/published); v1.0.0 predates the fix.
    The live harness waits for the control plane `/health`; the SDK live
    health/version checks accept the Gateway's release `version` (the Gateway
    exposes `version`, not `contract_version`), while mock checks stay strict.
-8. **SBOM/fuzzing scope.** SBOM covers workspace/manifests, not container-image
+   The harness also refuses in-use ports, requires each process to stay alive,
+   and asserts the Gateway version equals `VERSION` (`6e57194`), so it fails
+   fast instead of testing a foreign/stale service.
+8. **RESOLVED — FL Beta full real gate rerun (`make fl-beta-full`).** With
+   `/tmp/flvenv312` (Python 3.14, torch 2.16.0+cpu, transformers 5.27.1,
+   peft 0.22.0) and the CPU llama.cpp build
+   (`/home/ryan/.local/llama/src/build/bin/llama-server` +
+   `convert_lora_to_gguf.py`) provisioned on 2026-12-29, the gate passes
+   6/6 scenarios with 445 PASS lines, 0 failed/notes/unverified. Per-scenario
+   summary counts: real-1 FedAvg 46, real-2 median/outlier 39, real-3 MultiKrum
+   43, real-4 determinism 10, real-5 restart/auth/metrics/tamper 23, real-6
+   negatives 44 (205 scenario checks); the 445 count includes the fast 2D
+   harness (14/14, 2 notes), preflight/engine assertions, and per-scenario PASS
+   lines. Exit 0; log `/tmp/fl-full-run.log`. This was previously carried from
+   prior work; it is now a fresh rerun on the current tree.
+9. **SBOM/fuzzing scope.** SBOM covers workspace/manifests, not container-image
    or binary build provenance; fuzzing is bounded/deterministic, not exhaustive.
    No CRL/OCSP/revocation, HSM, or production CA governance; lab PKI only.
-9. **Toolchain drift.** Host Go is 1.26.8 while the control-plane module pins
+10. **Toolchain drift.** Host Go is 1.26.8 while the control-plane module pins
    `go 1.27.2`; all builds/tests pass with the installed toolchain. Document the
-   supported minimum or align the pin before release.
-10. **Release hygiene.** `release/` and `control-plane/build/` are build output
-    (gitignored); the working tree must be committed and tagged before signing.
-    A clean commit/tag build is required before publication.
+   supported minimum or align the pin before the next release.
+11. **Release hygiene.** `release/` and `control-plane/build/` are build output
+    (gitignored). v1.0.2 was built, tagged, signed, and published from clean
+    commit `816f71f` (`dirty_tree: false` in the 1.0.2 manifest), and v1.0.3
+    from `6f42241` (the docs-only commit on top of `7051614`; manifest records `6f42241`,
+    `dirty_tree: false`). The post-v1.0.2 Helm fix in `d38e21d` and the
+    `7051614` Helm check fix are both in v1.0.3.
 
 ---
 
@@ -245,8 +309,8 @@ tmp=$(mktemp -d)
 ./install.sh --build --prefix "$tmp/prefix"
 "$tmp/prefix/bin/mohawk-control-plane" --help 2>&1 | head -5   # if supported
 # or from the release tarball:
-# tarball=release/1.0.0/mohawk-control-plane_1.0.0_linux_amd64.tar.gz
-# sha256sum -c SHA256SUMS   # in release/1.0.0
+# tarball=release/1.0.2/mohawk-control-plane_1.0.2_linux_amd64.tar.gz
+# sha256sum -c SHA256SUMS   # in release/1.0.2
 # ./install.sh --tarball "$tarball" --prefix "$tmp/prefix"
 "$tmp/prefix/bin/mohawk-control-plane"   # default :8080
 curl -fsS http://127.0.0.1:8080/health
@@ -275,18 +339,30 @@ and exits non-zero on hard failures. SKIPs are reported, not passed.
 
 ## 6. Go / no-go recommendation
 
-**v1.0.2 is the current release: packaged, signed, and published with the
-signing-script default fix.** The sharded-planning-only scope decision remains;
-Helm Gateway coverage is resolved (post-v1.0.2, this change). Real inference,
-mTLS, arm64 qemu execution, and live SDK conformance are green.
+**v1.0.3 is the current release: packaged, signed, and published from the
+docs-only commit `6f42241` on top of the code/clean commit `7051614`**; v1.0.2
+(`816f71f`) remains published and unchanged. The sharded-planning-only scope
+decision remains; Helm Gateway coverage is resolved in `d38e21d` (post-v1.0.2)
+and `7051614` makes the coverage check chart-version-aware, and both ship in
+v1.0.3. Real inference, mTLS, arm64 qemu execution (prior record 2026-12-29;
+not rerun here without qemu-user-static), and live SDK conformance are green.
+The FL Beta full real gate was rerun 2026-12-29 after provisioning
+`/tmp/flvenv312` and the CPU llama.cpp build: PASS 6/6 scenarios, 445 PASS
+lines, 0 failed/notes/unverified (205 scenario checks). Phase 2 (`make phase2`)
+is not rerun in this integration; it remains a separate RPC/GGUF harness.
 
-Release mechanics, assuming the deferrals are accepted:
+Release mechanics:
 
-1. Clean commit with all source/docs/tests (no build outputs).
-2. `make package` → `make package-check` → full `make cleanroom` with Gateway.
-3. `make security` with the final artifact set; sign with a pinned key/OIDC/cosign
-   flow, verify, and record the key/signature ID.
-4. Tag `v1.0.0`, attach signed artifacts/SBOM/checksums, update README/phase
-   tables, and publish this report as the release record.
-5. Post-v1.0 (tracked, not tag blockers if deferred): native arm64 hardware
-   validation, and toolchain pin/SBOM depth.
+1. v1.0.2 — complete: clean commit `816f71f`, `make package`, `make package-check`,
+   `make cleanroom` with Gateway, `make security`, sign/verify/tag/publish
+   (`release/1.0.2-signed`, manifest `dirty_tree: false`).
+2. v1.0.3 — released from `6f42241`: the docs-only commit on top of
+   `7051614` (code/clean commit, Helm coverage image check made
+   chart-version-aware). Parent runs `make package`, `make package-check`, full
+   `make cleanroom` with Gateway, `make security`, sign/verify/tag/publish
+   (`release/1.0.3-signed`, manifest records `6f42241`, `dirty_tree: false`), then
+   appends the post-publication clean download verify and GitHub release URL.
+   README/phase tables/WBS/release notes are updated to the released state.
+3. Post-v1.0 (tracked, not tag blockers if deferred): native arm64 hardware
+   validation (qemu is not native), toolchain pin/SBOM depth, and the
+   cross-SDK live-suite expansion beyond core integration checks.

@@ -25,6 +25,9 @@ helm template "$RELEASE" "$CHART" --namespace "$NAMESPACE" > "$tmp/default.yaml"
 helm template "$RELEASE" "$CHART" --namespace "$NAMESPACE" --set gateway.enabled=true > "$tmp/enabled.yaml" \
   || fail "helm template (gateway.enabled=true) failed"
 
+EXPECTED_VERSION="$(awk '/^appVersion:/{gsub(/["[:space:]]/, "", $2); print $2; exit}' "$CHART/Chart.yaml")"
+[ -n "$EXPECTED_VERSION" ] || fail "could not determine appVersion from $CHART/Chart.yaml"
+
 # Default: control plane + workers only; no Gateway resources.
 default_deployments=$(grep -c '^kind: Deployment' "$tmp/default.yaml" || true)
 default_services=$(grep -c '^kind: Service' "$tmp/default.yaml" || true)
@@ -50,8 +53,8 @@ pass "enabled render: 3 Deployments, 3 Services, 1 Job, 1 Secret"
 
 grep -q 'app.kubernetes.io/name: mohawk-gateway' "$tmp/enabled.yaml" \
   || fail "enabled render missing the Gateway Deployment/Service"
-grep -q "image: 'mohawk-fabric-control-plane:1.0.2'" "$tmp/enabled.yaml" \
-  || fail "enabled render Gateway image is not the core image 1.0.2"
+grep -q "image: 'mohawk-fabric-control-plane:${EXPECTED_VERSION}'" "$tmp/enabled.yaml" \
+  || fail "enabled render Gateway image is not the core image ${EXPECTED_VERSION}"
 grep -q 'name: MF_SERVICE' "$tmp/enabled.yaml" && grep -q 'value: gateway' "$tmp/enabled.yaml" \
   || fail "enabled render missing MF_SERVICE=gateway"
 grep -q 'name: GATEWAY_ADDR' "$tmp/enabled.yaml" && grep -q 'value: "0.0.0.0:8000"' "$tmp/enabled.yaml" \

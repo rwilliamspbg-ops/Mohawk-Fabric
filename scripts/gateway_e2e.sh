@@ -349,13 +349,19 @@ for _ in $(seq 1 100); do
   sleep 0.1
 done
 
-python3 - "$GW_PORT" "$API_KEY" "$REAL" "$MODEL_ID" <<'PY'
+python3 - "$GW_PORT" "$API_KEY" "$REAL" "$MODEL_ID" "$TMP" <<'PY'
 import json
 import sys
 import urllib.error
 import urllib.request
 
-port, api_key, real, model_id = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+port, api_key, real, model_id, tmp = (
+    sys.argv[1],
+    sys.argv[2],
+    sys.argv[3],
+    sys.argv[4],
+    sys.argv[5],
+)
 base = f"http://127.0.0.1:{port}"
 
 def request(method, path, body=None, api_key=None):

@@ -23,11 +23,16 @@
 
 > **Status.** Phase 1 import and the Phase 2 verification harnesses are in place;
 > CI is green. Phase 2 runs as a separate gate because it needs an RPC-enabled
-> llama.cpp build and a GGUF. **The FL Beta full real gate PASSES (6/6 scenarios,
-> 233 PASS lines, 0 failed/notes/unverified):** HF Transformers+PEFT trainer -> Go
-> coordinator -> merged adapter -> GGUF -> llama.cpp engine, including persistence,
-> signing, auth, metrics, tamper, restart, and fail-closed negatives. The fast 2D
-> orchestration harness remains 14/14, 0 failed, 2 notes. FL Beta is accepted for
+> llama.cpp build and a GGUF. **The FL Beta full real gate PASSES 6/6 scenarios
+> (445 PASS lines, 0 failed/notes/unverified)** — rerun 2026-12-29 after
+> provisioning `/tmp/flvenv312` (Python 3.14 venv with torch 2.16.0+cpu,
+> transformers 5.27.1, peft 0.22.0) and the CPU llama.cpp build
+> (`/home/ryan/.local/llama/src/build/bin/llama-server` plus
+> `convert_lora_to_gguf.py`). It covers the real HF/PEFT trainer -> Go
+> coordinator -> merged adapter -> GGUF -> llama.cpp engine path, including
+> persistence, signing, auth, metrics, tamper, restart, and fail-closed
+> negatives. The fast 2D orchestration harness remains 14/14, 0 failed,
+> 2 notes. FL Beta is accepted for
 > its Beta scope (tiny/LoRA, 2-3 LAN clients, localhost/token, no WAN/plugin/full-model).
 >
 > **v1.0.2 (2026-12-29).** The Go control plane (`:8080`) and Gateway
@@ -42,11 +47,37 @@
 > Packaging includes `install.sh`, Docker/Compose, K8s/Helm, release artifacts,
 > and a clean-room check; SBOM, mTLS, fuzzing, and signing/verify are implemented
 > (`make security`), and mTLS is wired into both listeners (`make test-mtls-e2e`).
-> v1.0.0 and v1.0.1 are tagged and published; v1.0.1 packages the `/v1/models`
+> v1.0.0, v1.0.1, and v1.0.2 are tagged and published; v1.0.1 packages the `/v1/models`
 > zero-created fix (the Rust SDK rejected the zero timestamp), and v1.0.2 packages
 > the signing-script default fix (`VERSION` now reads the release `VERSION` file,
-> so bundles signed without an override are labeled correctly). Both are on top
-> of the same fixed tree. Go/Rust/Python/TS SDKs pass conformance
+> so bundles signed without an override are labeled correctly). v1.0.2 re-stamps
+> the fixed v1.0.1 tree as 1.0.2; all three are on the same fixed tree. The Helm
+> Gateway coverage fix (Gateway Deployment, Secret, registration Job, and the
+> coverage check) merged post-v1.0.2 in `d38e21d` (PR #6) and is **not** part of
+> v1.0.2; it ships in **v1.0.3** (released 2026-12-29 from the docs-only commit
+> `6f42241` on top of the code/clean commit `7051614`; manifest `dirty_tree: false`).
+>
+> **v1.0.3 (2026-12-29).** Everything after v1.0.2 is released as v1.0.3:
+> `6e57194` (post-v1.0.2 code/hardening/chart/docs, including the Helm check
+> script version fix), `7051614` (code/clean commit: the Helm coverage image
+> check made chart-version-aware), and the final docs-only commit `6f42241` on top of
+> `7051614`. `6f42241` is the release commit and tag `v1.0.3`; the parent
+> re-packages/re-signs/re-tags/publishes from `6f42241`, and the packaging manifest
+> records `6f42241` with `dirty_tree: false` and names `7051614` as the code/clean
+> commit. The bundle keeps the same 9 artifact kinds, the pinned EC P-256 key
+> (fingerprint `B3:CB:33:04:...:DF:D5`, no private key in the bundle), and the
+> `1.0.3` manifest version. v1.0.2 (`816f71f`) remains published with its
+> `release/1.0.2-signed` bundle unchanged. Gate evidence on the clean commit
+> `7051614`: clean-room PASS 16/0/0 with Gateway (0 failures/0 skips),
+> `make fl-beta-full` 6/6 with 205 scenario checks and 445 PASS lines
+> (0 failed/notes/unverified), and all other gates green (see
+> [docs/V1_0_RELEASE_READINESS.md](docs/V1_0_RELEASE_READINESS.md) and
+> [docs/RELEASE_NOTES_v1.0.3.md](docs/RELEASE_NOTES_v1.0.3.md)). The parent
+> re-runs `make cleanroom`/`make package` on `6f42241` before publishing and appends
+> the post-publication clean download verify and GitHub release URL in
+> "Post-publication clean download verify" below; neither is claimed by this
+> commit.
+> Go/Rust/Python/TS SDKs pass conformance
 > (`make sdk-conformance`, 9/9 mock; `make sdk-conformance-live`, 24/24 core
 > checks against a real Gateway). See
 > [docs/V1_0_RELEASE_READINESS.md](docs/V1_0_RELEASE_READINESS.md) for the
@@ -77,8 +108,7 @@ explicit contracts, separate process/license boundaries, fail-closed behavior,
 and measurable Beta gates over vague claims.
 
 The product is deliberately honest about maturity. Inference wiring, split
-placement, failover, authz, and parity have local verification evidence. FL
-Beta's full real gate passes (6/6 scenarios, 233 real-gate PASS lines); it is accepted for its Beta scope.
+placement, failover, authz, and parity have local verification evidence. FL Beta's full real gate passes (6/6 scenarios, 445 real-gate PASS lines); it is accepted for its Beta scope.
 Throughput, latency, WAN, and production-readiness
 claims are not made from tiny loopback runs or warmed builds.
 
@@ -91,9 +121,9 @@ claims are not made from tiny loopback runs or warmed builds.
 | Inference engine | Ghostlink (MIT), imported at `f024f9d`; llama.cpp/ggml-rpc runtime | Integrated for Phase 2 harnesses |
 | Workers | External RPC-enabled llama.cpp workers / ggml-rpc | Used by Phase 2 harnesses; not built by this repo |
 | Plugin | AF_XDP datapath, AGPL-3.0, separate repository/process, optional | Separate; not required by core |
-| FL Beta | Full real gate PASS (6/6 scenarios, 233 PASS lines) + 2D orchestration 14/14 | **Accepted (Beta scope)**; remote/mTLS/WAN/plugin/full-model out of scope |
+| FL Beta | Full real gate PASS (6/6 scenarios, 445 PASS lines) + 2D orchestration 14/14 | **Accepted (Beta scope)**; remote/mTLS/WAN/plugin/full-model out of scope |
 | Packaging / install | `install.sh`, Docker/Compose, K8s/Helm, release artifacts, clean-room script | Implemented; clean-room 16/0/0 with Gateway; package-check/gateway-smoke/docker-smoke green |
-| Security / supply chain | mTLS package/hooks, SBOM, fuzz, signing/verify, rotation docs | Implemented; `make security` green; mTLS wiring and final clean-tag signing pending |
+| Security / supply chain | mTLS package/wiring, SBOM, fuzz, signing/verify, rotation docs | Implemented; `make security` green; mTLS wired into both listeners (`make test-mtls-e2e` PASS); v1.0.2 signed/published; v1.0.3 released from `6f42241` (`7051614` code/clean commit, manifest `dirty_tree: false`, pinned EC P-256 key, no private key); Lean proofs not started |
 | SDKs | Go/Rust/Python/TypeScript thin clients + conformance | Implemented; `make sdk-conformance` 9/9 |
 | GUI | Operator dashboard (`gui/`) | Implemented; `make test-gui` 10/10; see `docs/GUI.md` |
 
@@ -108,15 +138,15 @@ scale, or production readiness.
 | Area | Result | Evidence |
 | --- | --- | --- |
 | CI / core checks | Green | `make verify` (lint, Go/Rust tests, contract hashes/schema/examples, core license gate) |
-| 2-node split inference | PASS | `make two-node`: two RPC workers, 7 layers split 4/3, real layer/buffer logs, HTTP 200, expected content/usage |
+| 2-node split inference | PASS | `make two-node`: two RPC workers, 7 layers split 4/3, real layer/buffer logs, HTTP 200, expected content/usage; rerun 2026-12-29 with `stories15M-q4_0` (4/3 split, content/usage present, exit 0; log `/tmp/two-node-run.log`) |
 | Worker failover | PASS default (supervisor) | `make failover`: in-flight 503 `rpc_failover`, worker/coordinator replacement, follow-up 200; 3/3. Raw coordinator SIGABRT remains exit 1 by design via `--mode raw` |
 | API-key authz | PASS | `make authz`: missing/wrong key 401, correct key 200, `/health` public 200 in this build; 3/3 |
 | Single-node parity | PASS | `make parity` `--trials 3`: identical model id/content/usage, genuine split evidence; earlier JSON-backed runs 27/27 identical |
 | Phase 2 gate | PASS | `make phase2` runs failover, authz, and parity |
-| FL Beta | Full real gate PASS (6/6, 233 PASS lines, 0 failed/notes/unverified) + 2D 14/14, 0 failed, 2 notes | Real HF/PEFT trainer -> Go coordinator -> merged adapter -> GGUF -> llama.cpp engine; restart/auth/signature/tamper/negatives |
+| FL Beta | Full real gate PASS (6/6, 445 PASS lines, 0 failed/notes/unverified) + 2D 14/14, 0 failed, 2 notes | Real HF/PEFT trainer -> Go coordinator -> merged adapter -> GGUF -> llama.cpp engine; restart/auth/signature/tamper/negatives |
 | Gateway control plane | PASS (integration) | `make test-gateway`: 401 auth, routing/OpenAI shape, deterministic placement, fail-closed 503/no in-flight retry, failover to healthy replica, streaming `[DONE]`, audit redaction, metrics, admin key, federation/plugin status, no-workers/capacity, `/ready` |
 | Packaging / clean-room | PASS | `make package-check`, `make gateway-smoke`, `make docker-smoke`; `make cleanroom` 16 PASS / 0 FAIL / 0 SKIP with Gateway; install from tarball/source, Docker, K8s dry-run, Helm template |
-| Security / supply chain | PASS (dry-run) | `make security`: license self-test + 166-file gate, SBOM 3 files/1,043 components (521 core, 2 Go, 520 Rust), mTLS positive + 3 negatives, Go fuzz 204,549 execs/9 interesting, Rust bounded harness; rc.1 signed with a local key and SBOMs attached, fresh-release verify OK; final 1.0.0 signing dry-run/verify (9 artifacts) passes, tamper detected |
+| Security / supply chain | PASS | `make security`: license self-test + 176-file gate, SBOM 3 files/1,043 components (521 core, 2 Go, 520 Rust), mTLS positive + 3 negatives, Go fuzz 204,549 execs/9 interesting, Rust bounded harness; rc.1 signed with a local key and SBOMs attached, fresh-release verify OK; v1.0.2 signed/published (commit `816f71f`, manifest `dirty_tree: false`); v1.0.0 signing dry-run/verify (9 artifacts) passes, tamper detected; v1.0.3 released from `6f42241` (`7051614` code/clean commit; manifest `dirty_tree: false`, signed with the pinned EC P-256 key `B3:CB:33:04:...:DF:D5`, no private key) |
 | SDK conformance | PASS (9/9) | `make sdk-conformance`: Python 6/6 examples, 8/8 negatives, 9/9 integration; Go 6/6, 8/8, 15/15; Rust 6/6, 8/8, 40/40; TS 6/6, 8/8, 26/26 |
 | GUI | PASS (10/10) | `make test-gui`: self-contained dashboard, assets/endpoint wiring, public endpoints, auth both headers, nodes, optional plugin, federation + FL round, jobs, audit limit, unknown 404; headless screenshots and live Gateway proxy |
 | Gateway E2E | PASS twice | `bash scripts/gateway_e2e.sh`: built CP+Gateway+stub worker; auth/OpenAI/streaming/audit/metrics/federation; worker loss -> fail-closed 502/503 + Retry-After, no in-flight retry |
@@ -126,11 +156,17 @@ Phase 2 details and caveats live in [docs/PHASE2_TWO_NODE.md](docs/PHASE2_TWO_NO
 [docs/PHASE2_AUTHZ.md](docs/PHASE2_AUTHZ.md), and
 [docs/PHASE2_PARITY.md](docs/PHASE2_PARITY.md).
 
-> **Rerun note.** Phase 2 and the FL full real gate are documented PASS from
-> prior work. This host has no `llama-server`/`ggml-rpc` binaries and no
-> `/tmp/flvenv312`, so those full-real gates were not rerun in this integration
-> pass. The Gateway, packaging, security, and SDK gates above were rerun on
-> 2026-12-28 with the commands shown in the readiness report.
+> **Rerun note.** The FL Beta full real gate was rerun on 2026-12-29 after
+> provisioning `/tmp/flvenv312` and the CPU llama.cpp build: PASS 6/6 scenarios,
+> 445 PASS lines, 0 failed/notes/unverified (`make fl-beta-full`; log
+> `/tmp/fl-full-run.log`). Phase 2 (`make phase2`) is not rerun in this
+> integration; it remains a separate harness that needs an RPC-enabled llama.cpp
+> build and a GGUF. The Gateway, packaging, security, SDK, GUI, and mTLS gates
+> above were rerun on 2026-12-29 with the commands shown in the readiness report
+> (`make verify`, `make test-gateway`, `make security`, `make test-mtls-e2e`,
+> `make sdk-conformance`, `make sdk-conformance-live`, GUI 10/10 + live
+> 33/33 + fallback 9/9, gateway stub/real E2E with qwen2.5-coder:3b and
+> fail-closed); clean-room is 16/0/0 with Gateway.
 
 > **Failover caveat.** The supervisor/gateway is a loopback harness boundary,
 > not Ghostlink's production control plane. The raw llama.cpp coordinator still
@@ -144,6 +180,45 @@ Phase 2 details and caveats live in [docs/PHASE2_TWO_NODE.md](docs/PHASE2_TWO_NO
 > liveness probe and documents that behavior; it is not an auth oracle.
 
 ---
+
+## Post-v1.0.2 fixes and v1.0.3 release
+
+`v1.0.2` (commit `816f71f`) is the published release. **v1.0.3 is released:**
+it contains `6e57194` (post-v1.0.2 code/hardening/chart/docs, including the
+Helm check script version fix), `7051614` (the code/clean commit, which makes
+the Helm coverage image check chart-version-aware), and the final docs-only
+commit `6f42241` on top of `7051614`. `6f42241` is the release commit, tag `v1.0.3`, and
+packaging manifest commit (`dirty_tree: false`); the parent re-packages,
+re-signs, re-tags, and publishes from `6f42241`. The post-v1.0.2 fixes recorded in
+the tree:
+
+- **Gateway SSE buffering** — `statusRecorder.Flush()` now delegates to the
+  underlying `http.Flusher`, and `TestGatewayStreamsIncrementally` fails if the
+  first upstream chunk arrives only after the stream completes (the recorder
+  used to hide `http.Flusher` and buffer SSE until the handler returned).
+  `make test-gateway` passes the regression; stub and real gateway E2E pass
+  with qwen2.5-coder:3b and fail-closed worker loss.
+- **SDK live harness preflight** — `scripts/sdk_conformance_live.sh` refuses to
+  run if any of `SDK_LIVE_CP_PORT`/`SDK_LIVE_GW_PORT`/`SDK_LIVE_WORKER_PORT` is
+  already bound, checks each spawned process is alive after startup, and asserts
+  the Gateway's `/version` equals `VERSION`; mock-only fault injection stays
+  strict. Live run: 24/24 integration checks on isolated ports (mock 9/9).
+- **License gate content-aware exemption** — `scripts/check_core_licenses.py`
+  exempts `release/*/packaging-manifest.json` only when it explicitly declares
+  the AGPL plugin "not bundled"/"separate repository"; a manifest that merely
+  names AGPL is still scanned. The self-test covers both cases; the current gate
+  scans 176 source/manifest/lockfile files with 0 hits.
+- **GUI live gates** — `gui/test_live_proxy.py` runs the trusted and strict live
+  proxy matrices plus fixture scenarios (33/33, including the documented
+  `/api/jobs` and `/api/federation/rounds/latest` 404 fallbacks), and
+  `gui/test_client_fallback.js` passes 9/9 against the same live proxy.
+- **CI** — `permissions: contents: read`; Helm pinned to `v3.16.3` in `ci.yml`
+  and `package.yml`; `actions/setup-go` added to the package cleanroom job.
+- **Docs alignment** — README/readiness/WBS/PHASE3/PHASE4/PHASE5/quickstart/
+  clean-room/benchmarks aligned with v1.0.2 (`816f71f`), the post-v1.0.2 Helm
+  fix `d38e21d`, and the v1.0.3 release state (`6f42241`, code/clean commit
+  `7051614`, manifest `dirty_tree: false`); arm64/qemu not rerun here (prior
+  qemu record PASS 2026-12-29).
 
 ## Architecture
 
@@ -236,8 +311,8 @@ See [docs/PHASE3_FL_CONTRACT.md](docs/PHASE3_FL_CONTRACT.md) and
 | 1 | Import Ghostlink/Proto, core/contract/CI, plugin boundary | Complete for import/contract |
 | 2 | 2-node split, failover, authz, single-node parity | Verified by separate gate; not in default CI |
 | 3 | FL Beta acceptance; plugin optional and measured | Full real gate PASS; Beta accepted (Beta scope) |
-| 4 | mTLS, focused Lean proofs, fuzzing, SBOM, signed releases | Complete for v1.0.0/v1.0.1/v1.0.2: mTLS, SBOM, fuzz, signing/verify; Lean proofs not started |
-| 5 | Clean-room install and v1.0.x | v1.0.0/v1.0.1/v1.0.2: install.sh, Docker/Compose, K8s/Helm, signed release artifacts, clean-room PASS |
+| 4 | mTLS, focused Lean proofs, fuzzing, SBOM, signed releases | Complete for v1.0.0/v1.0.1/v1.0.2/v1.0.3: mTLS wired and e2e-tested, SBOM, fuzz, signing/verify; v1.0.2 signed/published (`816f71f`) and v1.0.3 released from `6f42241` (`7051614` code/clean commit, manifest `dirty_tree: false`, pinned EC P-256 key, no private key); Helm Gateway fix `d38e21d` is in v1.0.3; Lean proofs not started |
+| 5 | Clean-room install and v1.0.x | v1.0.0/v1.0.1/v1.0.2/v1.0.3: install.sh, Docker/Compose, K8s/Helm, signed release artifacts, clean-room PASS |
 
 ```mermaid
 flowchart LR
@@ -375,7 +450,7 @@ make contract         # schema/hash/example validation
 make licenses         # core no-AGPL gate
 make build            # Rust + Go builds
 make test-gateway     # Gateway/placement integration tests (fake worker)
-make test-gui          # dashboard 10-check smoke (mock + live proxy)
+make test-gui          # dashboard 10-check smoke (mock + live proxy 33/33, fallback 9/9)
 make sdk-conformance  # Go/Rust/Python/TS contract + Gateway-subset conformance
 make security         # license self-test, SBOM, mTLS, fuzz, signing dry-run
 make package-check    # verify release/1.0.0 layout, checksums, Gateway smoke
@@ -398,10 +473,12 @@ Current status:
   [PHASE3_FL_REAL_CONTRACT.md](docs/PHASE3_FL_REAL_CONTRACT.md) define the
   internal/real API, artifact/digest/signature rules, strategies, persistence,
   auth/transport boundary, and acceptance scenarios.
-- **Full real gate:** PASS **6/6 scenarios, 233 PASS lines, 0 failed/notes/unverified** —
-  real-1 FedAvg 46, real-2 median/outlier 39, real-3 MultiKrum 43, real-4
-  determinism 10, real-5 restart/auth/metrics/tamper 23, real-6 negatives 44.
-  It uses the real HF Transformers+PEFT trainer (shared frozen A, B-only updates),
+- **Full real gate:** PASS **6/6 scenarios, 445 PASS lines, 0 failed/notes/unverified** — the
+  per-scenario summary counts are real-1 FedAvg 46, real-2 median/outlier 39,
+  real-3 MultiKrum 43, real-4 determinism 10, real-5 restart/auth/metrics/tamper
+  23, real-6 negatives 44 (205 scenario checks); 445 counts every `[PASS]` line
+  in the run, including the fast 2D harness (14/14, 2 notes), preflight/engine
+  assertions, and per-scenario PASS lines. It uses the real HF Transformers+PEFT trainer (shared frozen A, B-only updates),
   the Go coordinator (A/B, HMAC signature/key_id, durable state, bearer auth,
   metrics, tamper), merged adapter -> GGUF LoRA -> llama.cpp `/completion`
   HTTP 200, restart/survive, 401s, metrics, and fail-closed negatives. The fast
@@ -432,9 +509,13 @@ by the tiny/loopback runs.
 - **AF_XDP plugin:** AGPL-3.0-or-later, separate repository/release/process,
   optional install. This repo contains no AGPL code and must not link/vendor it.
 - CI enforces the core no-AGPL gate. Review `THIRD_PARTY_NOTICES.md` and
-  `NOTICE` before redistributing. SBOM, mTLS hooks, fuzzing, and a signing/verify
-  path are implemented (`make security`); final clean-tag signing with a pinned
-  key is the remaining release step. See [docs/PHASE4_SECURITY.md](docs/PHASE4_SECURITY.md).
+  `NOTICE` before redistributing. SBOM, mTLS (wired into both listeners and
+  e2e-tested), fuzzing, and a signing/verify path are implemented (`make
+  security`); v1.0.2 is signed/published with a pinned EC P-256 key, and **v1.0.3 is
+  released** from `6f42241` (`7051614` code/clean commit, manifest `dirty_tree: false`),
+  including the post-v1.0.2 Helm Gateway fix `d38e21d`; the signing key is the
+  same pinned EC P-256 key (fingerprint `B3:CB:33:04:...:DF:D5`) with no
+  private key in the bundle. Lean proofs are not started. See [docs/PHASE4_SECURITY.md](docs/PHASE4_SECURITY.md).
 
 ### Plugin boundary
 
@@ -454,9 +535,10 @@ management for local development; the repository keeps local key material
 untracked and mode `0600`. See [docs/SECURITY_ROTATION.md](docs/SECURITY_ROTATION.md)
 for the rotation record. Use GitHub private vulnerability reporting for security
 issues; this repository is not a production security audit. Phase 4 has mTLS
-hooks, SBOM, fuzzing, and a signing/verify path; Lean proofs and a final
-clean-tag signed release are not complete. mTLS is not yet wired into the
-Gateway/control plane (reusable package and lab PKI only).
+wired into both listeners (`make test-mtls-e2e` PASS), SBOM, fuzzing, and a
+signing/verify path; Lean proofs are not started. v1.0.2 is signed/published; **v1.0.3 is released** from `6f42241`
+(`7051614` code/clean commit, manifest `dirty_tree: false`) and includes the
+Helm Gateway coverage fix merged post-v1.0.2 in `d38e21d`.
 
 ---
 
@@ -468,10 +550,58 @@ Gateway/control plane (reusable package and lab PKI only).
 - No clean-room claims from warmed builds; upstream inputs are pinned/frozen.
 - No throughput/latency numbers carried across models, hardware, or domains.
   Phase 2 numbers are functional loopback/CI evidence, not benchmarks.
-- The repository is a v1.0 candidate, not a finished production release: the
-  control plane/Gateway, packaging, security hooks, and SDKs are implemented and
-  tested with fake/mock workers, but real llama.cpp inference, production WAN,
-  full-model FL, final clean-tag signing, and arm64 execution are not claimed.
+- v1.0.3 is released (signed/published from `6f42241`, manifest `dirty_tree: false`),
+  but the repository is not a finished production release: the control
+  plane/Gateway, packaging, security hooks, and SDKs are implemented and tested
+  with fake/mock workers. Real llama.cpp inference is demonstrated through the
+  Gateway with a real GGUF via a bridge adapter (`make gateway-e2e-real`), but
+  production WAN, full-model FL, native arm64 hardware (qemu-user only), and a
+  production security audit are not claimed.
+
+### Remaining risks
+
+- **Native arm64 hardware:** arm64 binaries execute only under qemu-user
+  (`make test-arm64-qemu`, prior PASS 2026-12-29); this integration pass did
+  not rerun that gate because `qemu-aarch64-static` is absent (exit 2).
+- **Toolchain/SBOM depth:** host Go 1.26.8 vs module `go 1.27.2`; SBOM covers
+  workspace/manifests, not container-image or binary build provenance.
+- **Real GGUF/FL prerequisites:** the full real FL Beta gate was rerun on
+  2026-12-29 after provisioning `/tmp/flvenv312` and the CPU llama.cpp build:
+  PASS 6/6 scenarios, 445 PASS lines, 0 failed/notes/unverified
+  (`make fl-beta-full`). Those paths are author-local, not committed; `/tmp` is
+  tmpfs and can be pressured/evicted, so a clean host needs `make fl-real-env`
+  plus a llama.cpp build with the LoRA converter. Full Phase 2 (`make phase2`)
+  is still not rerun in this integration and remains a separate RPC/GGUF
+  harness; native arm64 hardware is not run (qemu-user only).
+- **GUI gaps (non-blocking):** `/api/jobs` and
+  `/api/federation/rounds/latest` are undefined; the dashboard uses documented
+  fallbacks (`/api/audit`, no-round message). With `GATEWAY_ADMIN_KEY` set,
+  `/api/audit` without `X-Admin-Key` returns 401; the live GUI gate expects
+  that note rather than a fabricated audit list (non-blocking).
+- **Sharded scope:** tensor-split execution through the Gateway is planning-only
+  post-v1.0; the Phase 2 harness runs llama.cpp directly, not through the
+  Gateway.
+- **Hardening:** no new hardening item was left open by the gates rerun; residual
+  hardening is tracked in `docs/PHASE4_SECURITY.md` §8 (CI secret scanning,
+  expiry monitoring, CRL/OCSP/internal CA, longer fuzz campaigns, dependency
+  vulnerability scanning).
+- **Release state:** v1.0.2 (`816f71f`) and v1.0.3 (`6f42241`, the docs-only commit
+  on top of the code/clean commit `7051614`) are signed/published, with manifest
+  `dirty_tree: false`. The Helm fix `d38e21d` is included in v1.0.3 together
+  with the `7051614` Helm check script fix.
+
+### Post-publication clean download verify
+
+`v1.0.3` is tagged `v1.0.3` and published from `6f42241` (manifest
+`dirty_tree: false`; code/clean commit `7051614`). The clean download verify
+was run from the published GitHub release and passed.
+
+Status: **PASS — clean download verified from the GitHub release.**
+- Actual: 13 release assets downloaded to a clean directory; `sha256sum -c
+  SHA256SUMS` all OK; `scripts/sign_release.sh --verify-only` exit 0 (9
+  artifacts, version 1.0.3, commit `6f42241`, `dirty_tree: false`); no
+  private key material.
+- GitHub release URL: https://github.com/rwilliamspbg-ops/Mohawk-Fabric/releases/tag/v1.0.3
 
 ---
 

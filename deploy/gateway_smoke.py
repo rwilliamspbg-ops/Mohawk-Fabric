@@ -11,9 +11,12 @@ checks the full client path:
   POST /api/models                      (register the model, key + admin)
   GET  /v1/models                       (model listed with a key)
   POST /v1/chat/completions             (fake-worker completion through Gateway)
+  POST /v1/chat/completions stream=true (incremental SSE; first chunk must
+                                         arrive well before the stream ends)
 
 Exit 0 only if every assertion passes. No model weights, no real inference:
-the worker is the deterministic OpenAI-shaped mock stub.
+the worker is the deterministic OpenAI-shaped mock stub, and its stream=true
+mode emits six 300ms-apart chunks so Gateway buffering regressions fail.
 """
 
 from __future__ import annotations
@@ -74,6 +77,57 @@ def wait_for(url: str, deadline: float, headers: dict | None = None) -> None:
             last = exc
         time.sleep(0.2)
     raise SystemExit(f"timeout waiting for {url} (last: {last})")
+
+
+def stream_chat(base: str, headers: dict, model: str, prompt: str, timeout: float = 30.0) -> dict:
+    """POST a streaming completion and timestamp each SSE chunk as it arrives.
+
+    A buffered Gateway delivers the first chunk only after the upstream finishes,
+    which shows up as a first-chunk latency near the full stream duration.
+    """
+    body = json.dumps(
+        {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": 64,
+            "stream": True,
+        }
+    ).encode()
+    req = urllib.request.Request(
+        f"{base}/v1/chat/completions",
+        data=body,
+        method="POST",
+        headers={**headers, "Accept": "text/event-stream"},
+    )
+    result: dict = {"status": None, "content_type": "", "chunks": [], "done": False, "error": None}
+    started = time.time()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            result["status"] = resp.status
+            result["content_type"] = resp.headers.get("Content-Type", "")
+            for raw in resp:
+                line = raw.decode("utf-8", "replace").rstrip("\r\n")
+                if not line.startswith("data:"):
+                    continue
+                payload = line[5:].lstrip()
+                if payload == "[DONE]":
+                    result["done"] = True
+                    break
+                try:
+                    chunk = json.loads(payload)
+                except json.JSONDecodeError:
+                    continue
+                try:
+                    text = chunk["choices"][0]["delta"].get("content") or ""
+                except (KeyError, IndexError, TypeError):
+                    text = ""
+                result["chunks"].append({"content": text, "elapsed": round(time.time() - started, 3)})
+    except urllib.error.HTTPError as exc:
+        result["status"] = exc.code
+        result["error"] = exc.read().decode("utf-8", "replace")[:400]
+    except Exception as exc:  # noqa: BLE001
+        result["error"] = repr(exc)
+    return result
 
 
 def main() -> int:
@@ -175,7 +229,7 @@ def main() -> int:
 
         status, version = request(f"{base}/version")
         check(
-            "gateway /version 1.0.0",
+            f"gateway /version {args.expect_version}",
             status == 200
             and isinstance(version, dict)
             and version.get("version") == args.expect_version
@@ -255,6 +309,26 @@ def main() -> int:
         check("gateway /v1/chat/completions 200", status == 200, str(chat)[:400])
         check("gateway returns fake-worker completion", "mock-worker echo" in content, repr(content[:200]))
 
+        # The mock worker sends six chunks with 300ms gaps (1.8s total). A
+        # Gateway that buffers upstream SSE delivers all chunks only at the end;
+        # the flush fix must deliver the first chunk long before that.
+        stream = stream_chat(base, headers, "mock-local", "one two three four five six seven eight")
+        stream_texts = "".join(chunk["content"] for chunk in stream["chunks"])
+        early = [chunk for chunk in stream["chunks"] if chunk["elapsed"] < 1.2]
+        check(
+            "gateway streams SSE incrementally (flush regression, tarball binaries)",
+            stream["status"] == 200
+            and stream["content_type"].startswith("text/event-stream")
+            and len(stream["chunks"]) >= 5
+            and len(early) >= 3
+            and stream["chunks"][0]["elapsed"] < 1.2
+            and stream["done"]
+            and "mock-worker echo" in stream_texts,
+            f"status={stream['status']} ctype={stream['content_type']} chunks={len(stream['chunks'])} "
+            f"first={stream['chunks'][0]['elapsed'] if stream['chunks'] else None} early={len(early)} "
+            f"done={stream['done']} err={stream['error']}",
+        )
+
         status, ready = request(f"{base}/ready")
         check("gateway /ready ready with a worker", status == 200 and isinstance(ready, dict) and ready.get("status") == "ok", str(ready))
 
@@ -263,7 +337,7 @@ def main() -> int:
             for name in failures:
                 print(f"  - {name}", file=sys.stderr)
             return 1
-        print("\ngateway smoke PASSED: health, version, auth, registration, models, chat completion, readiness")
+        print("\ngateway smoke PASSED: health, version, auth, registration, models, chat completion, streaming, readiness")
         return 0
     finally:
         for proc in reversed(processes):

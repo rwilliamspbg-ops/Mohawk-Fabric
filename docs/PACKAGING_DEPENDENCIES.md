@@ -39,10 +39,11 @@ only (`/health`, `/version`, `/v1/models`, `/v1/chat/completions`,
 tests, not an inference engine.
 
 Environment/naming: the control plane and Gateway are configured by their own
-variables (see `docs/API.md` once published). Packaging does not invent worker
-URL flags; when a Gateway contract is published, wire
-`MF_WORKER_URL`-style settings to the worker service/URL. For Compose, the mock
-worker is reachable as `mock-worker:9000` on the compose network.
+variables (see `docs/API.md`, published). Packaging does not invent worker
+URL flags; the Gateway contract is documented there, so wire
+`MF_WORKER_URL`-style settings to the worker service/URL in packaging. For
+Compose, the mock worker is reachable as `mock-worker:9000` on the compose
+network.
 
 ---
 

@@ -54,10 +54,23 @@ v1.0.1 bundles remain available; their manifests remain 1.0.0/1.0.1.
 ## Scope / non-claims
 
 Same as v1.0.0/v1.0.1: no production WAN, full-model FL, sharded-execution, or
-clean-tag claim beyond the signed artifacts. Arm64 execution is qemu-user, not
-native hardware; live SDK conformance covers the core integration path, not
-mock-only fault injection; Helm Gateway coverage, native arm64 hardware, and
-SBOM/toolchain depth remain deferred/post-v1.0.
+clean-tag claim beyond the signed v1.0.2 artifacts. Arm64 execution is
+qemu-user, not native hardware (prior PASS 2026-12-29; not rerun here without
+qemu-user-static); live SDK conformance covers the core integration path, not
+mock-only fault injection. The Helm Gateway coverage fix is post-v1.0.2 (merged
+`d38e21d`) and is not in v1.0.2; it ships in v1.0.3 (released from `6f42241`, docs-only on `7051614`). Native arm64
+hardware and SBOM/toolchain depth remain post-v1.0.
+
+## Post-v1.0.2 (shipped in v1.0.3)
+
+- Helm Gateway coverage (`d38e21d`, PR #6): Gateway Deployment, Secret,
+  registration Job, and `scripts/helm_gateway_check.sh`; `make helm-gateway-check`
+  passes (default 2/2 no Gateway; enabled 3/3 + Secret/Job). This is merged on
+  main after the v1.0.2 tag and ships in v1.0.3 (released from `6f42241`, docs-only on `7051614`).
+- `make test-arm64-qemu` defaults to the v1.0.0 tarball; pass
+  `ARM64_TARBALL=release/1.0.2-signed/...arm64.tar.gz` for a 1.0.2 check. This
+  host lacks `qemu-aarch64-static` (preflight exit 2), so the gate was not
+  rerun here.
 
 ## Upgrade / rollback
 

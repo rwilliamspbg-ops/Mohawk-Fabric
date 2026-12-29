@@ -597,6 +597,15 @@ func (r *statusRecorder) Write(body []byte) (int, error) {
 	return n, err
 }
 
+// Flush delegates to the underlying writer so streaming responses are not
+// buffered by the recorder. Without it the wrapper hides the http.Flusher
+// capability and an SSE stream would be sent only when the handler returns.
+func (r *statusRecorder) Flush() {
+	if flusher, ok := r.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
 func (s *Server) recordAudit(info *requestInfo, status int, duration time.Duration) {
 	entry := auditEntry{
 		Timestamp:     time.Now().UTC(),

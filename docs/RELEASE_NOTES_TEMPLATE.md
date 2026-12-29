@@ -1,10 +1,10 @@
-# Release notes template — Mohawk Fabric v1.0.0
+# Release notes template — Mohawk Fabric v1.0.x
 
-Copy this file to `docs/RELEASE_NOTES/v1.0.0.md` (or the release's notes
-field) and replace every `<...>`. Do not publish until the release checklist
-is complete and the artifact digests match `release/<version>/SHA256SUMS`.
+Copy this file to `docs/RELEASE_NOTES_<version>.md` (or the release's notes
+field) and replace every `<...>` (including `1.0.x` with the actual version).
+Do not publish until the release checklist is complete and the artifact digests match `release/<version>/SHA256SUMS`.
 
-## Mohawk Fabric v1.0.0 — <YYYY-MM-DD>
+## Mohawk Fabric v1.0.x — <YYYY-MM-DD>
 
 **Summary.** <One or two sentences: what ships — Apache-2.0 core, control plane,
 packaging, and the honest state of Gateway/GUI/FL Beta.>
@@ -23,9 +23,9 @@ included.
 
 | Artifact | SHA-256 | Target | Notes |
 | --- | --- | --- | --- |
-| `mohawk-control-plane_1.0.0_linux_amd64.tar.gz` | `<sha256>` | linux/amd64 | `bin/mohawk-control-plane` |
-| `mohawk-control-plane_1.0.0_linux_arm64.tar.gz` | `<sha256>` | linux/arm64 | cross-built, ELF-checked |
-| `mohawk-fabric-deployment-1.0.0.tar.gz` | `<sha256>` | all | K8s/Helm/compose/Dockerfile/installer/docs |
+| `mohawk-control-plane_<version>_linux_amd64.tar.gz` | `<sha256>` | linux/amd64 | `bin/mohawk-control-plane` |
+| `mohawk-control-plane_<version>_linux_arm64.tar.gz` | `<sha256>` | linux/arm64 | cross-built, ELF-checked |
+| `mohawk-fabric-deployment-<version>.tar.gz` | `<sha256>` | all | K8s/Helm/compose/Dockerfile/installer/docs |
 | `SHA256SUMS` | — | — | `sha256sum -c SHA256SUMS` |
 
 Full manifest: `packaging-manifest.json` (commit, dirty flag, Go version, smoke
@@ -63,7 +63,7 @@ results, exclusions). Signatures/provenance: <D's signing output, if any>.
 * Install: `./install.sh --tarball <artifact> --prefix <dir>` or
   `docker compose up --build`.
 * Rollback: reinstall the previous tarball, or revert the image tag; the
-  control plane holds no schema migrations in v1.0.0 <verify before claiming>.
+  control plane holds no schema migrations in v1.0.x <verify before claiming>.
 * Backups: <state what state exists; none for the skeleton control plane>.
 
 ## Sign-off

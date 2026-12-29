@@ -6,7 +6,7 @@ Gateway is the only client-facing surface and the only place API keys are
 checked. The control plane is internal: bind it to loopback or a private
 network and put the Gateway in front.
 
-Version: `1.0.0` · Bridge contract: `1.0.0` · Gateway: Apache-2.0, zero AGPL.
+Release: v1.0.2 · API/bridge contract: `1.0.0` · Gateway: Apache-2.0, zero AGPL.
 
 ## 1. Processes and ports
 
@@ -73,7 +73,7 @@ Liveness. Does not probe workers, so it stays `200` when all workers are down
 (use `/ready` for readiness).
 
 ```json
-{"status":"ok","service":"mohawk-gateway","version":"1.0.0","time":"2026-12-28T00:00:00Z"}
+{"status":"ok","service":"mohawk-gateway","version":"1.0.2","time":"2026-12-28T00:00:00Z"}
 ```
 
 ### `GET /ready` (no auth)
@@ -85,7 +85,7 @@ one is healthy, `503` with `{"status":"unready","reason":"no healthy workers",
 ### `GET /version` (no auth)
 
 ```json
-{"name":"Mohawk Fabric Gateway","version":"1.0.0","contract_version":"1.0.0",
+{"name":"Mohawk Fabric Gateway","version":"1.0.2","contract_version":"1.0.0",
  "default_transport":"ggml-rpc","plugin":"optional","federation":"configured"}
 ```
 
@@ -292,7 +292,7 @@ The error strings are parity-tested with the Rust validator.
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/health` | `200 {"status":"ok","service":"mohawk-fabric-control-plane","version":"1.0.0","time":...}` |
+| `GET` | `/health` | `200 {"status":"ok","service":"mohawk-fabric-control-plane","version":"1.0.2","time":...}` |
 | `GET` | `/ready` | `200` when at least one registered node is healthy; `503` otherwise |
 | `GET` | `/version` | name/version/contract/plugin/federation state |
 | `GET` | `/metrics` | Prometheus text |
@@ -478,20 +478,25 @@ optional `FL_TLS_CERT`/`FL_TLS_KEY`.
   suite (Rust parity messages, plan_id determinism, sharded/replica packing).
 - `make gateway` builds both binaries into `control-plane/tmp/`; `make run-gateway`
   runs the Gateway in the foreground.
-- Real inference: this host has no `llama-server`/`ggml-rpc` binaries and no
-  model weights, so the real-worker path is not claimed as run. Use
-  `scripts/gateway_e2e.sh` for the documented e2e flow: it builds the binaries,
-  starts the control plane and Gateway, and uses a deterministic stub worker
-  over HTTP (clearly labeled a stub, not a real model) for auth, routing,
-  OpenAI shape, streaming, audit, metrics, and fail-closed behavior. If
+- Real inference: `make gateway-e2e-real` PASSes through the real Gateway with a
+  real GGUF model (qwen2.5-coder:3b) via `scripts/real_worker.py`, a thin bridge
+  adapter to an OpenAI-compatible upstream; non-stream and SSE `[DONE]` return
+  the model answer, usage is present, and worker loss is fail-closed 502/503 +
+  `Retry-After: 2` with no in-flight retry. The direct `llama-server`/`ggml-rpc`
+  path is not run on this host (no binaries/weights). `scripts/gateway_e2e.sh`
+  also documents the stub-worker plumbing flow: it builds the binaries, starts
+  the control plane and Gateway, and uses a deterministic stub worker over HTTP
+  (clearly labeled a stub, not a real model) for auth, routing, OpenAI shape,
+  streaming, audit, metrics, and fail-closed behavior. If
   `GATEWAY_E2E_WORKER_URL` is set to a worker implementing the bridge
   `/v1/inference` contract (e.g. the ghost-link agent), the script exits `0`
   with `SKIPPED`; plain `llama-server` is not a drop-in because it does not
   expose `/v1/inference`. The integration tests remain the authoritative
-  pass/fail signal, and no real inference result is claimed.
+  pass/fail signal.
 - Not claimed in v1.0: production WAN, sharded/multi-node execution, full-model
   federated learning, plugin requirement, or any real inference result from the
-  fake worker/stub.
+  fake worker/stub. Real GGUF inference through the Gateway is claimed only for
+  `make gateway-e2e-real` (non-production loopback), not for production WAN.
 
 ## 11. Request lifecycle (Gateway)
 
