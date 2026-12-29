@@ -2,7 +2,11 @@
 # Helm Gateway coverage: render the default (no Gateway) and enabled
 # (Gateway + Secret + registration Job) charts and assert the Gateway config.
 #
-# Exit 0: coverage passes. Exit 77: helm not installed (SKIP). Exit 1: failure.
+# Exit 0: coverage passes. Exit 2: helm missing or unusable (loud failure;
+# there is no silent SKIP/exit 77). Exit 1: failure.
+#
+# MF_ALLOW_MISSING_HELM_CHECK=1 is an explicit, printed opt-out for an
+# environment that intentionally has no Helm; it is not the default.
 set -euo pipefail
 
 CHART="${CHART:-deploy/helm/mohawk-fabric}"
@@ -10,9 +14,25 @@ RELEASE="${RELEASE:-mohawk}"
 NAMESPACE="${NAMESPACE:-mohawk-fabric}"
 
 if ! command -v helm >/dev/null 2>&1; then
-  echo "SKIP: helm not installed; Helm Gateway coverage not run"
-  exit 77
+  if [ "${MF_ALLOW_MISSING_HELM_CHECK:-0}" = "1" ]; then
+    echo "WARNING: helm not found on PATH; Helm Gateway coverage SKIPPED by explicit MF_ALLOW_MISSING_HELM_CHECK=1" >&2
+    echo "WARNING: this is an explicit opt-out, not an automatic skip." >&2
+    echo "Install Helm 3.13+ (https://helm.sh/docs/intro/install/) or add it to PATH, then re-run: make helm-gateway-check" >&2
+    exit 0
+  fi
+  echo "ERROR: helm not found on PATH; cannot run Helm Gateway coverage." >&2
+  echo "Install Helm 3.13+ (https://helm.sh/docs/intro/install/) or add it to PATH, then re-run: make helm-gateway-check" >&2
+  echo "If Helm is installed but not on PATH, export its directory, e.g. PATH=/tmp/helmbin:\$PATH" >&2
+  echo "To intentionally skip this check in an environment without Helm:" >&2
+  echo "  MF_ALLOW_MISSING_HELM_CHECK=1 make helm-gateway-check" >&2
+  exit 2
 fi
+
+if ! helm version >/dev/null 2>&1; then
+  echo "ERROR: helm found on PATH but 'helm version' failed; is it a usable Helm 3 binary?" >&2
+  exit 2
+fi
+echo "helm: $(helm version --short 2>/dev/null || helm version)"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

@@ -4,7 +4,7 @@
 GUI / CLI / OpenAI clients
         │ HTTPS (mTLS later)
         ▼
-Gateway (Go, :8000)      auth, rate limit, routing, audit
+Gateway (Go, :8000)      auth, routing, audit
         │
         ▼
 Control plane (Go)        node registry, placement, policy, FL coordinator
@@ -17,6 +17,16 @@ Inference engine (Rust)   llama.cpp/ggml-rpc, tensor split, plan cache
 
 Federation: Go coordinator ⇄ trainer workers → adapter/delta → engine → re-plan
 ```
+
+## Rate limiting in v1.0
+
+v1.0 has **no per-key rate limiting**. The Gateway authenticates API keys and
+admin keys, routes requests, and writes the audit log, but it does not enforce
+per-key quotas, tokens-per-minute limits, or burst limits. `docs/PHASE2_AUTHZ.md`
+records the same scope: one key, no rotation/expiry, no constant-time analysis,
+and no per-key rate limits. If rate limiting is required later, it is a
+separate, additive change with its own tests and documentation; this repository
+does not implement it in v1.0.
 
 ## Core / plugin boundary
 

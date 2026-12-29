@@ -2,10 +2,7 @@
 
 Updated: 2026-12-29 (PST)
 Parent: Parent Orchestrator (desk-mini)
-Repo: `/home/ryan/Mohawk-Fabric` (branch `main`; `v1.0.0`, `v1.0.1`, `v1.0.2`,
-and `v1.0.3` tagged/published; v1.0.3 is the docs-only commit `6f42241` on top of the
-code/clean commit `7051614`, manifest `dirty_tree: false`; the Helm Gateway
-coverage fix `d38e21d` merged post-v1.0.2 and ships in v1.0.3)
+Repo: `/home/ryan/Mohawk-Fabric` (branch `main`; `v1.0.0`–`v1.0.5` tagged/published; v1.0.4 is `816c572`, v1.0.5 is `d866540`; v1.0.3 was the docs-only commit `6f42241` on top of `7051614`, manifest `dirty_tree: false`; the Helm Gateway coverage fix `d38e21d` merged post-v1.0.2 and ships in v1.0.3). This PR (post-v1.0.5, branch `docs/v1.0.5-status-bench-tooling`) adds bench harnesses, preflight, and docs only.
 
 ## Current verified state (checked 2026-12-29)
 
@@ -19,16 +16,50 @@ coverage fix `d38e21d` merged post-v1.0.2 and ships in v1.0.3)
 | Gateway real inference | PASS via bridge adapter | `make gateway-e2e-real`: real GGUF qwen2.5-coder:3b through `scripts/real_worker.py`; non-stream/SSE, worker-loss fail-closed |
 | mTLS wiring | PASS e2e | `make test-mtls-e2e`: both listeners require client certs, Gateway→CP https link, no-CA startup fails closed |
 | GUI | Implemented: read-only dashboard + mock/static server + 10-check smoke + screenshots | `gui/`, `docs/GUI.md`; `make test-gui` 10/10 |
-| Packaging / clean-room | Implemented: install.sh, Docker/Compose, K8s/Helm, release build/check, clean-room; Helm Gateway coverage post-v1.0.2 | `install.sh`, `Dockerfile`, `deploy/`, `docs/PHASE5_INSTALL.md`; `make package-check` |
+| Packaging / clean-room | Implemented: install.sh, Docker/Compose, K8s/Helm, release build/check, clean-room; Helm Gateway coverage post-v1.0.2; v1.0.4/v1.0.5 packaging/toolchain/SBOM wiring | `install.sh`, `Dockerfile`, `deploy/`, `docs/PHASE5_INSTALL.md`; `make package-check` |
+- Bench harnesses / preflight (this PR) | Added `scripts/bench_edge.py`/`make bench-edge` and `scripts/bench_real.py`/`make bench-real`; `make preflight`/`verify-full`; fail-loud Helm check (exit 2, no 77/SKIP, explicit opt-out) | Desk-mini: preflight/verify exit 0; edge COMPLETED 100/100 and 64/64 at c1/8/32, backlog 1024 peak 224/0 rejects; real final COMPARED exit 0 (Gateway +7.49% p50, no faster signals), earlier run INCONCLUSIVE (mixed/faster signals) |
 | Helm Gateway coverage | PASS (`d38e21d`, in v1.0.3) | `make helm-gateway-check` exit 0: default 2/2 no Gateway; enabled 3/3 + Secret + Job; `scripts/helm_gateway_check.sh`; `7051614` makes the check chart-version-aware |
-| Security / supply chain | Implemented: mTLS wired/e2e, SBOM, fuzz, signing/verify, AGPL gate | `security/`, `fuzz/`, `scripts/sbom.py`, `scripts/sign_release.sh`; `make security` exit 0; v1.0.2 and v1.0.3 signed/published (`6f42241`) |
+| Security / supply chain | Implemented: mTLS wired/e2e, SBOM, fuzz, signing/verify, AGPL gate | `security/`, `fuzz/`, `scripts/sbom.py`, `scripts/sign_release.sh`; `make security` exit 0; v1.0.2–v1.0.5 signed/published |
 | SDKs / docs | Implemented: Go/Rust/Python/TS clients + conformance + operator/architecture/benchmark/clean-room docs | `sdk/`, `docs/SDK.md`; `make sdk-conformance` 9/9 mock; `make sdk-conformance-live` 24/24 |
-| Release state | v1.0.2 signed/published from `816f71f`, manifest `dirty_tree: false`; v1.0.3 released from `6f42241` (docs-only on `7051614`), manifest `dirty_tree: false`, pinned EC P-256 key, no private key | `release/1.0.2-signed` and the v1.0.3 bundle from `6f42241`, GitHub releases; Helm fix `d38e21d` + `7051614` Helm check fix in v1.0.3 |
+| Release state | v1.0.2 signed/published from `816f71f`, manifest `dirty_tree: false`; v1.0.3 from `6f42241` (docs-only on `7051614`), manifest `dirty_tree: false`, pinned EC P-256 key, no private key; v1.0.4 from `816c572`, v1.0.5 from `d866540` (9 signed artifacts, no private key) | `release/1.0.2-signed`, v1.0.3–v1.0.5 bundles from their release commits, GitHub releases; Helm fix `d38e21d` + `7051614` Helm check fix in v1.0.3 |
 
 Important: the prompt's "control plane is a skeleton" was true for the original
 :8080 process, but not for the FL coordinator. Agent A has since replaced the
 :8080 skeleton with a production control plane and added Gateway :8000, so that
 statement is superseded by the integration results below.
+
+## v1.0.5 addendum (post-release docs/tooling PR, 2026-12-29)
+
+v1.0.5 (`d866540`) remains the latest published release. This PR
+(`docs/v1.0.5-status-bench-tooling`, post-v1.0.5 on `main`) adds bench harnesses,
+preflight, and docs, with no runtime behavior change:
+
+- `scripts/bench_edge.py` + `make bench-edge`: real control plane + Gateway +
+  deterministic stub, 100 sequential and 64 requests at concurrency 1/8/32, and
+  a >=128 backlog probe; JSON with `claim_level`/`microbenchmark`/non-claims.
+  Desk-mini run: COMPLETED, 100/100 sequential, 64/64 at each concurrency, peak
+  backlog depth 224 with 0 rejects.
+- `scripts/bench_real.py` + `make bench-real`: Gateway vs direct
+  OpenAI-compatible upstream with the same model/prompt/`max_tokens`, warm
+  paired/interleaved repeats, streaming TTFT, and a concurrency sweep. It marks
+  INCONCLUSIVE (never a product claim) when the proxied path is faster or the
+  harness is confounded. Desk-mini run 1: INCONCLUSIVE (aggregate p50 and
+  concurrency-1 favor Gateway). Final rerun on 7b4d178: COMPARED (Gateway
+  +7.49% p50, no faster signals); run-to-run variance is large (p95 8139 ms,
+  mean delta 519.6 ms). No product claim.
+- `make preflight` / `verify-full`: actionable toolchain/Helm/Docker preflight;
+  `make verify` now fails with exit 2 and install/PATH guidance when Helm is
+  missing instead of SKIP/exit 77 (explicit printed
+  `MF_ALLOW_MISSING_HELM_CHECK=1` opt-out). Docker remains optional for `verify`
+  and required for `verify-full`.
+- `docs/BENCHMARKS.md` §7: commands, environment, exit codes, and the raw
+  summaries; `docs/ARCHITECTURE.md` no longer claims Gateway rate limits and
+  states that v1.0 has no per-key rate limiting (see `docs/PHASE2_AUTHZ.md`).
+
+`docs/V1_0_RELEASE_READINESS.md` is a v1.0.3/v1.0.4-candidate report; treat it
+as historical and use this addendum plus `docs/PRODUCT_SCOPE.md` for the current
+status. This PR changes no release tags and does not modify core Go/Rust
+behavior, the bridge/contract, or packaged artifacts.
 
 ## Task status (2026-12-28 integration pass)
 
@@ -249,7 +280,7 @@ output, sample usage snippets, open risks, cross-agent needs.
   interface conflicts, and updates README/PRODUCT_SCOPE/phase docs only with
   evidence.
 
-## Release checklist (v1.0.2 and v1.0.3 released; v1.0.3 includes the post-v1.0.2 Helm fix and the `7051614` Helm check fix)
+## Release checklist (v1.0.2–v1.0.5 released; v1.0.3 includes the post-v1.0.2 Helm fix and the `7051614` Helm check fix; this post-v1.0.5 PR is open)
 
 - [x] P0: Gateway/control plane API documented and integration-tested (A)
       (`make verify`, `make test-gateway`, `gateway_e2e.sh`)
@@ -286,3 +317,19 @@ output, sample usage snippets, open risks, cross-agent needs.
       v1.0.3 released from `6f42241` (`7051614` code/clean commit, manifest
       `dirty_tree: false`) with `docs/RELEASE_NOTES_v1.0.3.md` and this
       checklist updated
+- [x] v1.0.4: clean package/sign/tag/publish from `816c572` (hardening, toolchain
+      pin, binary/image SBOM wiring); manifest `dirty_tree: false`;
+      `docs/RELEASE_NOTES_v1.0.4.md`
+- [x] v1.0.5: clean package/sign/tag/publish from `d866540` (hardening CI fixes
+      + packaging/toolchain wiring); manifest `dirty_tree: false`, 9 signed
+      artifacts, no private key; `docs/RELEASE_NOTES_v1.0.5.md`
+- [x] Post-v1.0.5 docs/tooling PR (this branch): `make preflight`/`verify-full`,
+      fail-loud Helm check (exit 2, no 77/SKIP; explicit opt-out),
+      `scripts/bench_edge.py`/`make bench-edge` and
+      `scripts/bench_real.py`/`make bench-real`, `docs/BENCHMARKS.md` §7,
+      PRODUCT_SCOPE/WBS v1.0.4/1.0.5 status, and the ARCHITECTURE no-rate-limit
+      note. Desk-mini: preflight/verify exit 0; edge COMPLETED 100/100 and
+      64/64 at c1/8/32 + backlog 1024 peak 224/0 rejects; real two runs:
+      INCONCLUSIVE then final COMPARED (Gateway +7.49% p50, no faster signals;
+      exit 0, no product claim). PR opened; no core Go/Rust/contract/tag
+      changes.

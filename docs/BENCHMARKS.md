@@ -12,6 +12,8 @@ a mock loopback micro-benchmark; it is labeled as such everywhere it appears.
 | Phase 2 harnesses | functional wiring: split inference, failover, authz, parity | functional evidence on tiny/loopback setups |
 | FL Beta gates | functional acceptance: trainer → coordinator → adapter → engine | functional Beta scope, not throughput/quality |
 | `sdk/bench/smoke.py` (`make bench-smoke`) | loopback chat latency/ops against the deterministic mock, plus example JSON parse throughput | machine-specific microbenchmark |
+| `scripts/bench_edge.py` (`make bench-edge`) | real control plane + Gateway + deterministic stub: 100 sequential, 64 requests at concurrency 1/8/32, >=128 backlog probe | machine-specific microbenchmark; stub only, no inference |
+| `scripts/bench_real.py` (`make bench-real`) | Gateway vs direct OpenAI-compatible upstream: warm, paired/interleaved, streaming TTFT, concurrency sweep | machine-specific microbenchmark; two 2026-12-29 runs (one INCONCLUSIVE, one COMPARED) disagree on direction, so there is no consistent product difference |
 | `benches/` | imported Ghostlink/criterion benches (upstream code) | upstream tooling, not product claims |
 
 There is no product benchmark suite that asserts a number for the fabric as a
@@ -132,3 +134,177 @@ When adding a benchmark or updating a number, include:
 The bench script prints a `claim_level: microbenchmark` and
 `not_product_benchmark: true` JSON block for machine-readable use. Keep that
 metadata if you consume the output.
+
+## 7. v1.0.5 tooling: edge/real harnesses and preflight
+
+This section documents the harnesses added by `docs/v1.0.5-status-bench-tooling`
+and the preflight/Helm/Docker behavior. Both harnesses are machine-specific
+microbenchmarks. Neither is a product benchmark, and neither asserts a
+throughput, latency, tokens/sec, or SLO claim.
+
+### 7.1 Preflight: Helm and Docker
+
+`make preflight` checks the toolchain and prints actionable errors:
+
+```
+make preflight
+```
+
+It requires `python3`, `go`, `cargo`, and `make`; requires `helm` on PATH
+(because `make verify` includes the Helm Gateway coverage check); and reports
+Docker as OK only when the daemon responds, with a clear warning otherwise
+(`make verify` does not need Docker; `make docker-smoke`/`verify-full` do).
+Exit code 2 when a required tool is missing.
+
+`make verify` includes `helm-gateway-check`. A missing Helm binary now fails
+loudly with exit 2 and install/PATH guidance instead of printing SKIP and
+exiting 77:
+
+```
+ERROR: helm not found on PATH; cannot run Helm Gateway coverage.
+Install Helm 3.13+ (https://helm.sh/docs/intro/install/) or add it to PATH, then re-run: make helm-gateway-check
+If Helm is installed but not on PATH, export its directory, e.g. PATH=/tmp/helmbin:$PATH
+To intentionally skip this check in an environment without Helm:
+  MF_ALLOW_MISSING_HELM_CHECK=1 make helm-gateway-check
+```
+
+`MF_ALLOW_MISSING_HELM_CHECK=1` is an explicit, printed opt-out for an
+environment that intentionally has no Helm; it exits 0 only after printing
+warnings that the check was skipped by that opt-out. Observed on Desk-mini with
+`PATH=/usr/bin:/bin`:
+
+```
+$ env PATH=/usr/bin:/bin make helm-gateway-check
+ERROR: helm not found on PATH; cannot run Helm Gateway coverage.
+...
+make: *** [Makefile:32: helm-gateway-check] Error 2
+EXIT=2
+
+$ env PATH=/usr/bin:/bin MF_ALLOW_MISSING_HELM_CHECK=1 make helm-gateway-check
+WARNING: helm not found on PATH; Helm Gateway coverage SKIPPED by explicit MF_ALLOW_MISSING_HELM_CHECK=1
+WARNING: this is an explicit opt-out, not an automatic skip.
+...
+EXIT=0
+```
+
+Docker is optional for `make verify` and required for `verify-full`
+(`verify` + `docker-smoke`). `make verify-full` fails loudly if the Docker
+daemon is unavailable; it does not silently skip the smoke.
+
+### 7.2 Commands
+
+Run on Desk-mini (10.0.0.29) with Helm on PATH (`/tmp/helmbin`):
+
+```
+cd /home/ryan/mf-docs
+export PATH=/tmp/helmbin:$PATH
+make preflight      # exit 0
+make verify         # exit 0
+make bench-edge     # exit 0
+make bench-real     # exit 0 (completed INCONCLUSIVE verdict in the JSON)
+```
+
+`bench-edge` writes `build/bench/edge.json`; `bench-real` writes
+`build/bench/real.json` (both under gitignored `build/`). A completed
+INCONCLUSIVE real-bench run exits 0; the JSON `status` and stderr line carry
+the verdict. Setup/build failures exit 2.
+
+Raw logs from this run (Desk-mini local paths): `/tmp/mf-verify.log`,
+`/tmp/mf-bench-edge.log`, `/tmp/mf-bench-real4.log`.
+
+### 7.3 Environment
+
+- Host: Desk-mini 10.0.0.29, Linux x86_64, 4 cores, ~15 GB RAM.
+- Docker 29.10.2 (daemon running); Helm v3.22.2+g408a021 at `/tmp/helmbin`;
+  Go 1.26.8; Python 3.14.4; Rust/cargo 1.96.0.
+- Real upstream: Ollama `qwen2.5-coder:3b` (Q4_K_M, ~1.9 GB) on
+  127.0.0.1:11434, reached through the real bridge worker for the Gateway path.
+- Branch `docs/v1.0.5-status-bench-tooling`; the recorded edge/real runs were
+  made on the pre-squash commits 292d26d/d5a0279 (median-text/exit-code fixes).
+  Final harness commit 06d4b03 adds runtime key generation only (no metric-
+  affecting change). Date 2026-12-29.
+
+### 7.4 `make bench-edge` result (2026-12-29, commit 292d26d)
+
+Exit 0. Stub config: 20 ms per-job delay, 32 worker threads, 1024 listen
+backlog / 1024-job queue. The matrix uses the real control plane + Gateway and
+the deterministic stub (fixed string, no tokens).
+
+```
+status: COMPLETED
+sequential: 100 / 100  p50 62.811 ms  p95 47.669 ms  (5 warm-up discarded)
+concurrency 1:  64 / 64  p50 62.775 ms  15.943 rps
+concurrency 8:  64 / 64  p50 76.064 ms 456.915 rps
+concurrency 32: 64 / 64  p50 74.659 ms 535.804 rps
+backlog probe: 1024 / 1024 completed, peak_queue_depth 224, rejected 0, backlog_ok true
+claim_level: microbenchmark; microbenchmark: true; non_claims: 4
+```
+
+Latency includes the 20 ms stub processing delay and the CP+Gateway hop; this is
+not inference throughput and not a product number. The backlog probe sends
+direct bridge-contract jobs (the Gateway has no job queue) to a separate stub
+with a 200 ms delay; it proves the stub absorbs >=128 pending jobs (peak 224)
+without rejecting.
+
+### 7.5 `make bench-real` results (2026-12-29; commits d5a0279 and 7b4d178)
+
+Exit 0 in both runs. Setup: real control plane + real bridge worker + Ollama
+upstream, same model/prompt/`max_tokens` (32) on both paths; 3 paired repeats x
+3 requests, concurrency levels 1 and 8 with 4 requests per path per level, and
+3 streaming repeats per path. The Gateway worker was verified via `/api/nodes`;
+warm-up had 0 errors and there was no single-chunk streaming confound (32 chunks
+per stream).
+
+Run 1 (d5a0279) — **INCONCLUSIVE**:
+
+```
+paired: 9 / 9 both paths
+  gateway p50 4146.240 ms   direct p50 4320.112 ms   (-4.02% Gateway)
+  paired median delta +38.498 ms (Gateway slower in the median pair)
+  wins: 4 Gateway faster / 5 direct faster / 0 ties
+concurrency 1: gateway 4611.053 ms vs direct 6619.292 ms (-30.34% Gateway)
+concurrency 8: gateway 16702.463 ms vs direct 13083.302 ms (+27.67% Gateway)
+streaming: 3/3 each, 32 chunks each (not single-chunk)
+  gateway TTFT p50 4449.516 ms, total p50 4450.243 ms
+  direct   TTFT p50 2258.781 ms, total p50 4099.307 ms
+reasons:
+  - aggregate p50 Gateway 4146.2 ms vs direct 4320.1 ms (-4.02%)
+  - concurrency-1 p50 Gateway 4611.1 ms vs direct 6619.3 ms (-30.34%)
+```
+
+Run 2 (7b4d178, final) — **COMPARED**:
+
+```
+paired: 9 / 9 both paths
+  gateway p50 4475.715 ms   direct p50 4163.653 ms   (+7.49% Gateway)
+  paired median delta +55.428 ms (Gateway slower in the median pair)
+  wins: 4 Gateway faster / 5 direct faster / 0 ties
+concurrency 1: gateway 4571.968 ms vs direct 4139.316 ms (+10.46% Gateway)
+concurrency 8: gateway 16718.046 ms vs direct 13407.137 ms (+24.70% Gateway)
+streaming: 3/3 each, 32 chunks each (not single-chunk)
+  gateway TTFT p50 4393.893 ms, total p50 4395.241 ms
+  direct   TTFT p50 2229.084 ms, total p50 4114.922 ms
+confounds: none; faster_signals: none
+```
+
+The two runs disagree on direction: run 1 had the Gateway faster on aggregate p50
+and concurrency-1 (INCONCLUSIVE by the task rule), while run 2 has the Gateway
+slower on aggregate, median, concurrency-1, and concurrency-8 (COMPARED). Run
+2's paired p95 is 8139 ms and mean delta 519.6 ms, so run-to-run variance is
+large. The harness recorded what each run showed; this is not evidence of a
+consistent product difference, and no throughput/latency number here should be
+quoted as a spec, SLO, or benchmark result.
+
+### 7.6 How to read these results
+
+- Edge numbers are CP+Gateway+stub overhead with a fixed string and a deliberate
+  stub delay; they say nothing about model speed or tokens/sec.
+- Real-bench numbers are one host, one model, one quantization, one prompt, one
+  `max_tokens`, and this run's ordering/load. They are not comparable across
+  models, hardware, Gateway versions, or upstream versions.
+- INCONCLUSIVE means the run could not establish a consistent Gateway-vs-direct
+  difference (mixed signals, a faster proxied path, a confound, or errors). It
+  does not mean the paths are equal.
+- The refusal list in section 3 still applies: no production throughput/latency
+  claims, no framework comparisons, no WAN/full-model FL claims, and no
+  "verified faster/better" language from these microbenchmarks.
