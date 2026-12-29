@@ -172,16 +172,18 @@ jobs:
         run: |
           set -euo pipefail
           version="${OSV_SCANNER_VERSION}"
-          work="$RUNNER_TEMP/osv-scanner"
+          work="$RUNNER_TEMP/osv-scanner-dl"
           mkdir -p "$work"
           base="https://github.com/google/osv-scanner/releases/download/v${version}"
           # Keep the publisher's asset name so sha256sum -c can resolve it.
           curl -sSfL -o "$work/osv-scanner_linux_amd64" "${base}/osv-scanner_linux_amd64"
           curl -sSfL -o "$work/SHA256SUMS" "${base}/osv-scanner_SHA256SUMS"
           (cd "$work" && grep "osv-scanner_linux_amd64$" SHA256SUMS | sha256sum -c -)
-          mv "$work/osv-scanner_linux_amd64" "$work/osv-scanner"
-          chmod +x "$work/osv-scanner"
-          "$work/osv-scanner" --version
+          # Install the binary at $RUNNER_TEMP/osv-scanner so the scan step
+          # (which uses that path) does not hit the download directory.
+          mv "$work/osv-scanner_linux_amd64" "$RUNNER_TEMP/osv-scanner"
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          "$RUNNER_TEMP/osv-scanner" --version
 
       - name: Scan dependency locks (Cargo/Go/TS)
         run: |
