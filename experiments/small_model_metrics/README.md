@@ -154,6 +154,37 @@ loss/ppl/bpb, centralized tokens/s and updates/s, peak tracemalloc, device, and
 seed mean/std. `--device auto|cpu|cuda` selects the device (CUDA when available);
 this run was CPU-only.
 
+## 3-client Dirichlet non-IID test
+
+Two single-process FedAvg runs with 3 clients, 2,781,440 params, 6 centralized
+epochs, Dirichlet alpha=1.0 client shards (min 50 windows), and 3 seeds:
+6 rounds (3 clients x 1 epoch x 6 rounds = 6 full-data passes, comparable to
+6 central epochs) and 10 rounds (10 full-data passes vs 6 central epochs, not
+compute-matched). CPU, 5 threads/job, 2-3 parallel jobs.
+
+| Run | Centralized val | FedAvg final | FedAvg - central |
+| ---: | ---: | ---: | ---: |
+| 6 rounds | 1.4450 ± 0.0134 | 1.6147 ± 0.0165 | +0.1697 ± 0.0281 |
+| 10 rounds | 1.4425 ± 0.0100 | 1.4745 ± 0.0078 | +0.0321 ± 0.0172 |
+
+Per-seed 10-round results (client window counts in order):
+
+| Seed | Client sizes | Central | FedAvg | Delta |
+| ---: | ---: | ---: | ---: | ---: |
+| 42 | 4258 / 2211 / 1374 | 1.4345 | 1.4766 | +0.0421 |
+| 43 | 1410 / 1845 / 4588 | 1.4537 | 1.4659 | +0.0122 |
+| 44 | 1987 / 2269 / 3587 | 1.4392 | 1.4811 | +0.0419 |
+
+Six rounds leaves a large non-IID gap; ten rounds reduces it to ~0.03, with all
+three seed deltas positive but small. Final per-client train losses at round 10
+are ~1.45-1.51, so the residual is mostly global/val and client drift rather
+than one dead client. This is a toy single-process FedAvg: no client sampling,
+stragglers, poisoning, robust aggregation, secure aggregation, or network. IID
+and 20+ rounds are the next comparisons.
+
+Files: `fl3_client_6round/` and `fl3_client_10round/` (per-seed `results.json`,
+`run.log`, aggregate `results_matrix.json`/`matrix_summary.txt`).
+
 Samples (full text in `samples.txt`; temperature 0.8, top-k 40, seeded):
 
 ```text
@@ -191,14 +222,16 @@ Gentlemio's stamber the isemb
 ## Limitations
 
 - Toy scope: one process, two in-memory models, uniform averaging, equal client weights,
-  1 local epoch/round, 6 baseline / 8 matrix rounds, no network/transport, no
-  authentication, no secure aggregation, no privacy budget, no
-  straggler/poisoning/robustness testing. The matrix is not compute-matched
-  (8 vs 6 full-data passes).
+  1 local epoch/round, 6 baseline / 8 matrix rounds, 3-client non-IID 6/10-round
+  Dirichlet tests, no network/transport, no authentication, no secure aggregation,
+  no privacy budget, no client sampling/straggler/poisoning/robustness testing.
+  The 10-round non-IID run is not compute-matched (10 vs 6 full-data passes), and
+  the 6-round run is only approximately matched (6 full-data passes).
 - Centralized baseline and FedAvg are trained from the same architecture/settings, but
   FedAvg is not tuned (rounds/local epochs/lr) and is not compute-identical at the
   optimizer-step level beyond the pass count noted above.
-- 6 centralized epochs / 8 FedAvg rounds in the matrix, fixed lr, no
+- 6 centralized epochs / 8 FedAvg rounds in the matrix, 6/10 non-IID rounds for
+  the 3-client test, fixed lr, no
   validation-based early stopping or hyperparameter search; non-overlapping
   windows; no dropout. Three seeds only; results differ with seeds/epochs, and
   the matrix delta is within seed noise.

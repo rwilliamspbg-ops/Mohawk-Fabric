@@ -1,0 +1,477 @@
+{
+  "schema": "small-model-metrics/1",
+  "experiment": "standalone-tiny-causal-lm",
+  "status": "completed",
+  "is_product_claim": false,
+  "is_federated_deployment": false,
+  "disclaimer": "Standalone single-machine experiment for metrics/teaching only. Not a product claim, not a federated-learning deployment, not a Mohawk Fabric quality or security benchmark.",
+  "generated_at_utc": "2026-12-30T03:43:35Z",
+  "elapsed_seconds": 3621.9,
+  "throughput": {
+    "centralized_tokens_processed": 6023424,
+    "centralized_tokens_per_second": 4707.1,
+    "centralized_updates_per_second": 1.153,
+    "wall_tokens_per_second": 1663.1,
+    "peak_tracemalloc_mb": 89.3,
+    "peak_cuda_allocated_mb": 0
+  },
+  "hardware": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "machine": "AMD64",
+    "python": "3.14.8",
+    "cpu_count_logical": 16,
+    "torch_threads": 4,
+    "torch": "2.14.1+cpu",
+    "cuda_available": false,
+    "ram_total_gb": 25.4
+  },
+  "environment": {
+    "torch": "2.14.1+cpu",
+    "threads": 4,
+    "device": "cpu",
+    "cuda_available": false
+  },
+  "dataset": {
+    "name": "Tiny Shakespeare (char-rnn)",
+    "url": "https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt",
+    "local_path": "C:\\tmp\\Mohawk-Fabric-fl3\\experiments\\small_model_metrics\\data\\tinyshakespeare.txt",
+    "bytes": 1115394,
+    "sha256": "86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed",
+    "checksum_verified": true,
+    "characters": 1115394,
+    "vocab_size": 65,
+    "seq_len": 128,
+    "train_windows": 7843,
+    "val_windows": 871,
+    "val_fraction": 0.1,
+    "seed": 42
+  },
+  "model": {
+    "type": "decoder-only Transformer (nn.TransformerEncoder, causal mask, tied embeddings)",
+    "n_layers": 5,
+    "d_model": 224,
+    "n_heads": 4,
+    "ffn_dim": 768,
+    "max_len": 128,
+    "dropout": 0.0,
+    "params": 2781440
+  },
+  "training": {
+    "optimizer": "AdamW",
+    "lr": 0.001,
+    "weight_decay": 0.01,
+    "batch_size": 32,
+    "epochs": 6,
+    "fedavg_rounds": 10,
+    "clients": 3,
+    "non_iid_alpha": 1.0,
+    "grad_clip": 1.0,
+    "centralized_optimizer_updates": 1476,
+    "time_budget_seconds": 5400.0,
+    "time_budget_truncated": false
+  },
+  "metrics": {
+    "centralized": {
+      "train": {
+        "nats_per_token": 1.3330512232095266,
+        "bits_per_byte": 1.9231863889753507,
+        "perplexity": 3.79259781351119,
+        "tokens": 1003904,
+        "bytes": 1003904
+      },
+      "val": {
+        "nats_per_token": 1.4345130119750749,
+        "bits_per_byte": 2.0695648084671308,
+        "perplexity": 4.197600329867191,
+        "tokens": 111488,
+        "bytes": 111488
+      },
+      "val_loss_vs_train_gap_nats": 0.10146178876554823,
+      "per_epoch": [
+        {
+          "epoch": 1,
+          "train_nats_per_token": 2.4048394013861683,
+          "nats_per_token": 2.0488578380865015,
+          "bits_per_byte": 2.9558770424938787,
+          "perplexity": 7.759033970331778,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        {
+          "epoch": 2,
+          "train_nats_per_token": 1.83377958897439,
+          "nats_per_token": 1.713043340311806,
+          "bits_per_byte": 2.4713991318957076,
+          "perplexity": 5.5458136193655,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        {
+          "epoch": 3,
+          "train_nats_per_token": 1.6098044534947333,
+          "nats_per_token": 1.5827441611054571,
+          "bits_per_byte": 2.2834171522228055,
+          "perplexity": 4.868296888804434,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        {
+          "epoch": 4,
+          "train_nats_per_token": 1.498326121537217,
+          "nats_per_token": 1.5030553191729172,
+          "bits_per_byte": 2.168450455152546,
+          "perplexity": 4.4954030004302306,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        {
+          "epoch": 5,
+          "train_nats_per_token": 1.4319288725453525,
+          "nats_per_token": 1.4629453151015273,
+          "bits_per_byte": 2.1105839511887154,
+          "perplexity": 4.318660631163864,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        {
+          "epoch": 6,
+          "train_nats_per_token": 1.38487258579724,
+          "nats_per_token": 1.4345130119750749,
+          "bits_per_byte": 2.0695648084671308,
+          "perplexity": 4.197600329867191,
+          "tokens": 111488,
+          "bytes": 111488
+        }
+      ]
+    },
+    "fedavg_rounds": 10
+  },
+  "fedavg": {
+    "label": "standalone 3-client FedAvg simulation (toy, single machine)",
+    "clients": 3,
+    "rounds": 10,
+    "local_epochs_per_round": 1,
+    "client_split": "Dirichlet(alpha=1) non-IID window partition (3 clients, min 50 windows)",
+    "non_iid_alpha": 1.0,
+    "client_sizes": [
+      4258,
+      2211,
+      1374
+    ],
+    "client_final_train_losses": [
+      1.485118,
+      1.486808,
+      1.465631
+    ],
+    "aggregation": "uniform mean of client state dicts (FedSGD-style averaging)",
+    "centralized_optimizer_updates": 1476,
+    "fedavg_optimizer_updates": 2470,
+    "val": {
+      "nats_per_token": 1.4766048874564888,
+      "bits_per_byte": 2.1302905484858825,
+      "perplexity": 4.378056425585385,
+      "tokens": 111488,
+      "bytes": 111488
+    },
+    "train": {
+      "nats_per_token": 1.4054557063909996,
+      "bits_per_byte": 2.02764397779939,
+      "perplexity": 4.077384408093385,
+      "tokens": 1003904,
+      "bytes": 1003904
+    },
+    "round_metrics": [
+      {
+        "round": 1,
+        "val": {
+          "nats_per_token": 2.471689242035595,
+          "bits_per_byte": 3.5658938121033543,
+          "perplexity": 11.842434703238299,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        "clients": [
+          {
+            "client": 0,
+            "windows": 4258,
+            "train_loss": 2.604377
+          },
+          {
+            "client": 1,
+            "windows": 2211,
+            "train_loss": 2.774694
+          },
+          {
+            "client": 2,
+            "windows": 1374,
+            "train_loss": 2.940641
+          }
+        ]
+      },
+      {
+        "round": 2,
+        "val": {
+          "nats_per_token": 2.1628005808448134,
+          "bits_per_byte": 3.120261672416582,
+          "perplexity": 8.695455917222798,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        "clients": [
+          {
+            "client": 0,
+            "windows": 4258,
+            "train_loss": 2.232525
+          },
+          {
+            "client": 1,
+            "windows": 2211,
+            "train_loss": 2.337072
+          },
+          {
+            "client": 2,
+            "windows": 1374,
+            "train_loss": 2.401359
+          }
+        ]
+      },
+      {
+        "round": 3,
+        "val": {
+          "nats_per_token": 1.927897879368402,
+          "bits_per_byte": 2.7813687099051427,
+          "perplexity": 6.875042871367068,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        "clients": [
+          {
+            "client": 0,
+            "windows": 4258,
+            "train_loss": 1.999985
+          },
+          {
+            "client": 1,
+            "windows": 2211,
+            "train_loss": 2.070584
+          },
+          {
+            "client": 2,
+            "windows": 1374,
+            "train_loss": 2.107787
+          }
+        ]
+      },
+      {
+        "round": 4,
+        "val": {
+          "nats_per_token": 1.779808388238112,
+          "bits_per_byte": 2.5677207354437033,
+          "perplexity": 5.928720297205623,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        "clients": [
+          {
+            "client": 0,
+            "windows": 4258,
+            "train_loss": 1.840866
+          },
+          {
+            "client": 1,
+            "windows": 2211,
+            "train_loss": 1.891107
+          },
+          {
+            "client": 2,
+            "windows": 1374,
+            "train_loss": 1.90531
+          }
+        ]
+      },
+      {
+        "round": 5,
+        "val": {
+          "nats_per_token": 1.678703114989157,
+          "bits_per_byte": 2.421856659119712,
+          "perplexity": 5.3586019722513045,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        "clients": [
+          {
+            "client": 0,
+            "windows": 4258,
+            "train_loss": 1.731609
+          },
+          {
+            "client": 1,
+            "windows": 2211,
+            "train_loss": 1.764665
+          },
+          {
+            "client": 2,
+            "windows": 1374,
+            "train_loss": 1.766395
+          }
+        ]
+      },
+      {
+        "round": 6,
+        "val": {
+          "nats_per_token": 1.6143097332780314,
+          "bits_per_byte": 2.3289566466590013,
+          "perplexity": 5.024418537292057,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        "clients": [
+          {
+            "client": 0,
+            "windows": 4258,
+            "train_loss": 1.655412
+          },
+          {
+            "client": 1,
+            "windows": 2211,
+            "train_loss": 1.68159
+          },
+          {
+            "client": 2,
+            "windows": 1374,
+            "train_loss": 1.673332
+          }
+        ]
+      },
+      {
+        "round": 7,
+        "val": {
+          "nats_per_token": 1.5613476894753124,
+          "bits_per_byte": 2.2525485687094746,
+          "perplexity": 4.7652389820316925,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        "clients": [
+          {
+            "client": 0,
+            "windows": 4258,
+            "train_loss": 1.594392
+          },
+          {
+            "client": 1,
+            "windows": 2211,
+            "train_loss": 1.61678
+          },
+          {
+            "client": 2,
+            "windows": 1374,
+            "train_loss": 1.604758
+          }
+        ]
+      },
+      {
+        "round": 8,
+        "val": {
+          "nats_per_token": 1.5241827309200056,
+          "bits_per_byte": 2.1989308673068892,
+          "perplexity": 4.591389634745628,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        "clients": [
+          {
+            "client": 0,
+            "windows": 4258,
+            "train_loss": 1.551072
+          },
+          {
+            "client": 1,
+            "windows": 2211,
+            "train_loss": 1.565723
+          },
+          {
+            "client": 2,
+            "windows": 1374,
+            "train_loss": 1.544804
+          }
+        ]
+      },
+      {
+        "round": 9,
+        "val": {
+          "nats_per_token": 1.4983281867512332,
+          "bits_per_byte": 2.161630644650157,
+          "perplexity": 4.4742027827544595,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        "clients": [
+          {
+            "client": 0,
+            "windows": 4258,
+            "train_loss": 1.516369
+          },
+          {
+            "client": 1,
+            "windows": 2211,
+            "train_loss": 1.52319
+          },
+          {
+            "client": 2,
+            "windows": 1374,
+            "train_loss": 1.503981
+          }
+        ]
+      },
+      {
+        "round": 10,
+        "val": {
+          "nats_per_token": 1.4766048874564888,
+          "bits_per_byte": 2.1302905484858825,
+          "perplexity": 4.378056425585385,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        "clients": [
+          {
+            "client": 0,
+            "windows": 4258,
+            "train_loss": 1.485118
+          },
+          {
+            "client": 1,
+            "windows": 2211,
+            "train_loss": 1.486808
+          },
+          {
+            "client": 2,
+            "windows": 1374,
+            "train_loss": 1.465631
+          }
+        ]
+      }
+    ],
+    "note": "Toy simulation: one process, 3 in-memory models, plain weight averaging. Not a product FL deployment and not a claim about Mohawk Fabric quality, security, or real-client behavior."
+  },
+  "samples": [
+    {
+      "prompt": "ROMEO:",
+      "generation": "ROMEO:\nI can lost thou not die thy day, that noble countery.\n\nPETER:\n\nGLord:\nI dream you to our prent as it, that is't\nnever he\ndone. Come, hence now not, as boy:\nTree me to deny not hear, though he has,\nWh",
+      "seed": 42
+    },
+    {
+      "prompt": "First Citizen:",
+      "generation": "First Citizen:\nMy lives yea soldier him forget and death,\nAll to shalt relest the rip did general,\nBut leave on to lenge be other instrifts,\nOr the tears Warwick, and Romeo to come,\nAnd we we Marcius thee and not p",
+      "seed": 43
+    },
+    {
+      "prompt": "All:",
+      "generation": "All:\nThe right-hon and of shall be stale; berreed that you foat;\nAnd contunt it, trult banish there not be I:\nI will be prove a soldiger, to say she\nsight the insent and raised hoat no speed!\n\nVERCETIO:\nT",
+      "seed": 44
+    }
+  ],
+  "reproduce": {
+    "command": "python3 experiments/small_model_metrics/train_small_lm.py --epochs 6 --clients 3 --non-iid-alpha 1.0 --data C:\\tmp\\Mohawk-Fabric-fl3\\experiments\\small_model_metrics\\data\\tinyshakespeare.txt"
+  }
+}
