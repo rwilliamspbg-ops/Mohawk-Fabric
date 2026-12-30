@@ -90,6 +90,7 @@ def main() -> int:
     p.add_argument("--local-epochs", type=int, default=1)
     p.add_argument("--batch-size", type=int, default=32)
     p.add_argument("--lr", type=float, default=1e-3)
+    p.add_argument("--scaffold-corr-scale", type=float, default=0.003)
     p.add_argument("--weight-decay", type=float, default=0.01)
     p.add_argument("--seq-len", type=int, default=128)
     p.add_argument("--d-model", type=int, default=224)
@@ -126,6 +127,7 @@ def main() -> int:
                     "local_epochs": args.local_epochs,
                     "batch_size": args.batch_size,
                     "lr": args.lr,
+                    "scaffold_corr_scale": args.scaffold_corr_scale,
                     "weight_decay": args.weight_decay,
                     "seq_len": args.seq_len,
                     "d_model": args.d_model,

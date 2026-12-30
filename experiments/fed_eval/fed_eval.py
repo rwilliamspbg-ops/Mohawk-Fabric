@@ -127,6 +127,7 @@ def train_local(
     mu: float,
     global_c: dict[str, torch.Tensor] | None = None,
     client_c: dict[str, torch.Tensor] | None = None,
+    corr_scale: float = 0.003,
 ) -> tuple[float, int]:
     """One client's local epochs. Returns (mean loss, updates)."""
     model.train()
@@ -150,6 +151,7 @@ def train_local(
                 for k, p in model.named_parameters():
                     if k in global_c and k in client_c:
                         corr = corr + ((global_c[k] - client_c[k]) * p).sum()
+                corr = corr * corr_scale
                 loss = loss + corr
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
@@ -264,6 +266,7 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
                 epochs=int(cfg.get("local_epochs", 1)), lr=float(cfg["lr"]),
                 device=device, batch_size=int(cfg["batch_size"]), algo=algo_name, mu=mu,
                 global_c=global_c, client_c=client_cs[c] if scaffold_controls(algo_name) else None,
+                corr_scale=float(cfg.get("scaffold_corr_scale", 0.003)),
             )
             state_c = {k: v.detach().clone() for k, v in client_models[c].state_dict().items()}
             if attack == "scale" and c == 0:
