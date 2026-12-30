@@ -1,0 +1,15 @@
+Small-model seed matrix (standalone experiment, not product FL/quality)
+==============================================================================
+config: 5L d_model=224 ffn=768 seq=128 batch=32 epochs=6 fedavg_rounds=6
+seeds: 42, 43, 44  parallel=2
+
+seed   centralized val    FedAvg val      delta   elapsed s
+  42            1.4354        1.6141    +0.1787      2307.8
+  43            1.4604        1.5985    +0.1382      2309.6
+  44            1.4394        1.6315    +0.1921      2699.4
+
+centralized mean±std: 1.4450 ± 0.0134
+FedAvg mean±std:      1.6147 ± 0.0165
+FedAvg-centralized:   +0.1697 ± 0.0281
+
+Not a product FL deployment or quality claim.
