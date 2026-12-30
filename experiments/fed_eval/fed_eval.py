@@ -49,11 +49,16 @@ def make_model(cfg: dict | argparse.Namespace, vocab: int) -> torch.nn.Module:
 
 
 def partition_clients(
-    train_w: torch.Tensor, clients: int, alpha: float, seed: int
+    train_w: torch.Tensor, clients: int, alpha: float, seed: int, equal: bool = False
 ) -> list[torch.Tensor]:
     g = torch.Generator().manual_seed(seed + 1)
     perm = torch.randperm(len(train_w), generator=g)
-    if alpha <= 0:
+    if equal:
+        n = len(train_w)
+        base_n, rem = divmod(n, clients)
+        counts = [base_n + (1 if i < rem else 0) for i in range(clients)]
+        chunks = torch.split(perm, counts)
+    elif alpha <= 0:
         chunks = torch.chunk(perm, clients)
     else:
         counts = base.dirichlet_counts(
@@ -194,8 +199,12 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
     tokenizer = base.CharTokenizer(text)
     ids = tokenizer.encode(text)
     windows = base.make_windows(ids, int(cfg["seq_len"]))
+    if cfg.get("data_limit"):
+        windows = windows[: int(cfg["data_limit"])]
     train_w, val_w = base.split_windows(windows, float(cfg["val_fraction"]), seed)
-    client_windows = partition_clients(train_w, clients, alpha, seed)
+    client_windows = partition_clients(
+        train_w, clients, alpha, seed, equal=bool(cfg.get("equal_clients", False))
+    )
     bytes_dev = tokenizer.token_bytes.to(device)
 
     torch.manual_seed(seed)
@@ -262,11 +271,6 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
                 for k in state_c:
                     state_c[k] = global_before[k] + scale * (state_c[k] - global_before[k])
                 client_models[c].load_state_dict(state_c)
-            if algo_name == "scaffold" and client_cs is not None:
-                for k in client_cs[c]:
-                    client_cs[c][k] += global_before[k] - state_c[k]
-                for k in global_c:  # type: ignore[index]
-                    global_c[k] = torch.stack([client_cs[i][k] for i in range(clients)]).mean(dim=0)
             client_states.append(state_c)
             client_losses.append({
                 "client": c, "windows": len(windows_c),
@@ -282,6 +286,15 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
                 )
             m = base.evaluate(client_models[c], cw, int(cfg["batch_size"]), device, bytes_dev)
             client_losses[c]["loss"] = m["nats_per_token"]
+
+        if algo_name == "scaffold" and client_cs is not None:
+            # Update controls once per round, after all clients train. Updating
+            # inside the client loop would contaminate later clients in the round.
+            for c in range(clients):
+                for k in client_cs[c]:
+                    client_cs[c][k] += global_before[k] - client_states[c][k]
+            for k in global_c:  # type: ignore[index]
+                global_c[k] = torch.stack([client_cs[i][k] for i in range(clients)]).mean(dim=0)
 
         selected_idx: list[int] = []
         if effective_agg == "multi-krum":
