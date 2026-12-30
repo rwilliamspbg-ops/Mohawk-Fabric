@@ -1,0 +1,397 @@
+{
+  "config": {
+    "seed": 44,
+    "method": "multi-krum",
+    "attack": "label-flip",
+    "alpha": 0.0,
+    "rounds": 10,
+    "clients": 3,
+    "central_epochs": 6,
+    "local_epochs": 1,
+    "batch_size": 32,
+    "lr": 0.001,
+    "weight_decay": 0.01,
+    "seq_len": 128,
+    "d_model": 224,
+    "n_layers": 5,
+    "n_heads": 4,
+    "ffn_dim": 768,
+    "dropout": 0.0,
+    "val_fraction": 0.1,
+    "label_flip_frac": 0.2,
+    "scale": 5.0,
+    "byzantine_clients": 1,
+    "bft_protection": true,
+    "device": "cuda",
+    "threads": 8,
+    "algorithm_requested": "multi-krum",
+    "mu": 0.0,
+    "effective_aggregation": "multi-krum"
+  },
+  "centralized": {
+    "val": {
+      "nats_per_token": 1.4305980792686122,
+      "bits_per_byte": 2.063916754466103,
+      "perplexity": 4.181199132786585,
+      "tokens": 111488,
+      "bytes": 111488
+    },
+    "wall_seconds": 41.61
+  },
+  "fedavg": {
+    "val": {
+      "nats_per_token": 1.5082058695783298,
+      "bits_per_byte": 2.1758811286802833,
+      "perplexity": 4.518616530086199,
+      "tokens": 111488,
+      "bytes": 111488
+    },
+    "wall_seconds": 110.206,
+    "round_metrics": [
+      {
+        "round": 1,
+        "val": {
+          "nats_per_token": 2.464182322936819,
+          "bits_per_byte": 3.555063617147195,
+          "perplexity": 11.753867353877196,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        "clients": [
+          {
+            "client": 0,
+            "windows": 2615,
+            "loss": 3.294467407795485
+          },
+          {
+            "client": 1,
+            "windows": 2615,
+            "loss": 2.4579171238164372
+          },
+          {
+            "client": 2,
+            "windows": 2613,
+            "loss": 2.4803779158061188
+          }
+        ],
+        "client_drift_norm": 15.870707194010416,
+        "aggregation": "multi-krum",
+        "multi_krum_selected": [
+          2,
+          1
+        ]
+      },
+      {
+        "round": 2,
+        "val": {
+          "nats_per_token": 2.198866506121052,
+          "bits_per_byte": 3.1722938039576833,
+          "perplexity": 9.014789497391613,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        "clients": [
+          {
+            "client": 0,
+            "windows": 2615,
+            "loss": 3.2048383453835947
+          },
+          {
+            "client": 1,
+            "windows": 2615,
+            "loss": 2.210531531601973
+          },
+          {
+            "client": 2,
+            "windows": 2613,
+            "loss": 2.224003583318285
+          }
+        ],
+        "client_drift_norm": 13.156656265258789,
+        "aggregation": "multi-krum",
+        "multi_krum_selected": [
+          2,
+          1
+        ]
+      },
+      {
+        "round": 3,
+        "val": {
+          "nats_per_token": 1.9871546593927762,
+          "bits_per_byte": 2.8668581725853555,
+          "perplexity": 7.294748162111581,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        "clients": [
+          {
+            "client": 0,
+            "windows": 2615,
+            "loss": 3.098361640860884
+          },
+          {
+            "client": 1,
+            "windows": 2615,
+            "loss": 2.0043854456330803
+          },
+          {
+            "client": 2,
+            "windows": 2613,
+            "loss": 1.997600312165451
+          }
+        ],
+        "client_drift_norm": 11.953843752543131,
+        "aggregation": "multi-krum",
+        "multi_krum_selected": [
+          2,
+          1
+        ]
+      },
+      {
+        "round": 4,
+        "val": {
+          "nats_per_token": 1.8331781413607153,
+          "bits_per_byte": 2.6447170136071514,
+          "perplexity": 6.25373034787439,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        "clients": [
+          {
+            "client": 0,
+            "windows": 2615,
+            "loss": 3.038487086469311
+          },
+          {
+            "client": 1,
+            "windows": 2615,
+            "loss": 1.8339417804951421
+          },
+          {
+            "client": 2,
+            "windows": 2613,
+            "loss": 1.8417507918730487
+          }
+        ],
+        "client_drift_norm": 11.314718882242838,
+        "aggregation": "multi-krum",
+        "multi_krum_selected": [
+          1,
+          2
+        ]
+      },
+      {
+        "round": 5,
+        "val": {
+          "nats_per_token": 1.7279072340265618,
+          "bits_per_byte": 2.492843197646286,
+          "perplexity": 5.628861683348357,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        "clients": [
+          {
+            "client": 0,
+            "windows": 2615,
+            "loss": 2.989976662933029
+          },
+          {
+            "client": 1,
+            "windows": 2615,
+            "loss": 1.7179857639236158
+          },
+          {
+            "client": 2,
+            "windows": 2613,
+            "loss": 1.7253847823852877
+          }
+        ],
+        "client_drift_norm": 10.743263562520346,
+        "aggregation": "multi-krum",
+        "multi_krum_selected": [
+          1,
+          2
+        ]
+      },
+      {
+        "round": 6,
+        "val": {
+          "nats_per_token": 1.6524227800106481,
+          "bits_per_byte": 2.3839421501733167,
+          "perplexity": 5.219610488299275,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        "clients": [
+          {
+            "client": 0,
+            "windows": 2615,
+            "loss": 2.9515174877575205
+          },
+          {
+            "client": 1,
+            "windows": 2615,
+            "loss": 1.6286961606082224
+          },
+          {
+            "client": 2,
+            "windows": 2613,
+            "loss": 1.6350428873307397
+          }
+        ],
+        "client_drift_norm": 10.353315035502115,
+        "aggregation": "multi-krum",
+        "multi_krum_selected": [
+          2,
+          1
+        ]
+      },
+      {
+        "round": 7,
+        "val": {
+          "nats_per_token": 1.5996280883948921,
+          "bits_per_byte": 2.3077755103940034,
+          "perplexity": 4.9511906766609135,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        "clients": [
+          {
+            "client": 0,
+            "windows": 2615,
+            "loss": 2.9202603607287143
+          },
+          {
+            "client": 1,
+            "windows": 2615,
+            "loss": 1.5567784571966752
+          },
+          {
+            "client": 2,
+            "windows": 2613,
+            "loss": 1.564555969769317
+          }
+        ],
+        "client_drift_norm": 10.122003237406412,
+        "aggregation": "multi-krum",
+        "multi_krum_selected": [
+          2,
+          1
+        ]
+      },
+      {
+        "round": 8,
+        "val": {
+          "nats_per_token": 1.5579523298414648,
+          "bits_per_byte": 2.247650100203688,
+          "perplexity": 4.749086718835258,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        "clients": [
+          {
+            "client": 0,
+            "windows": 2615,
+            "loss": 2.906967499424805
+          },
+          {
+            "client": 1,
+            "windows": 2615,
+            "loss": 1.5015457166084596
+          },
+          {
+            "client": 2,
+            "windows": 2613,
+            "loss": 1.513150876708018
+          }
+        ],
+        "client_drift_norm": 9.943763732910156,
+        "aggregation": "multi-krum",
+        "multi_krum_selected": [
+          2,
+          1
+        ]
+      },
+      {
+        "round": 9,
+        "val": {
+          "nats_per_token": 1.5253270438836992,
+          "bits_per_byte": 2.2005817619448353,
+          "perplexity": 4.59664662867554,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        "clients": [
+          {
+            "client": 0,
+            "windows": 2615,
+            "loss": 2.901421480835282
+          },
+          {
+            "client": 1,
+            "windows": 2615,
+            "loss": 1.456578157554393
+          },
+          {
+            "client": 2,
+            "windows": 2613,
+            "loss": 1.461359321409562
+          }
+        ],
+        "client_drift_norm": 9.86643918355306,
+        "aggregation": "multi-krum",
+        "multi_krum_selected": [
+          1,
+          2
+        ]
+      },
+      {
+        "round": 10,
+        "val": {
+          "nats_per_token": 1.5082058695783298,
+          "bits_per_byte": 2.1758811286802833,
+          "perplexity": 4.518616530086199,
+          "tokens": 111488,
+          "bytes": 111488
+        },
+        "clients": [
+          {
+            "client": 0,
+            "windows": 2615,
+            "loss": 2.882819525096886
+          },
+          {
+            "client": 1,
+            "windows": 2615,
+            "loss": 1.4194580198929825
+          },
+          {
+            "client": 2,
+            "windows": 2613,
+            "loss": 1.422030878076141
+          }
+        ],
+        "client_drift_norm": 9.927386601765951,
+        "aggregation": "multi-krum",
+        "multi_krum_selected": [
+          2,
+          1
+        ]
+      }
+    ],
+    "client_drift_mean": 11.32521,
+    "client_drift_final": 9.927387,
+    "communication_mb": 445.03,
+    "parameters": 2781440
+  },
+  "delta": 0.077608,
+  "is_product_claim": false,
+  "is_federated_deployment": false,
+  "limits": [
+    "Toy single-process simulation; not a product FL/WAN deployment.",
+    "Same-process clients, no network/transport/security/privacy.",
+    "No secure aggregation, differential privacy, or robustness guarantees.",
+    "SCAFFOLD is a control-variate approximation; FedNova uses data-size weights.",
+    "Multi-Krum is synchronous weight-space Krum with f=1; not a full BFT proof."
+  ]
+}
