@@ -89,6 +89,14 @@ def test_fednova_equal_shards_matches_fedavg():
     assert fed_val(test) == pytest.approx(fed_val(ref), abs=1e-6)
 
 
+def test_scaffold_iid_stays_near_fedavg():
+    """SCAFFOLD should not blow up on IID/equal shards over several rounds."""
+    base = dict(rounds=3, alpha=0.0, data_limit=900, equal_clients=True)
+    ref = run(method="fedavg", **base)
+    test = run(method="scaffold", **base)
+    assert abs(fed_val(test) - fed_val(ref)) < 0.5
+
+
 def test_multi_krum_select_excludes_byzantine():
     """Synthetic Krum: three close honest models and one far outlier."""
     honest = [
