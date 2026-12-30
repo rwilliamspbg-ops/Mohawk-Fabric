@@ -90,8 +90,8 @@ def test_fednova_equal_shards_matches_fedavg():
 
 
 def test_scaffold_iid_stays_near_fedavg():
-    """SCAFFOLD should not blow up on IID/equal shards over several rounds."""
-    base = dict(rounds=3, alpha=0.0, data_limit=900, equal_clients=True)
+    """SCAFFOLD should not blow up on IID/equal shards over 10 rounds."""
+    base = dict(rounds=10, alpha=0.0, data_limit=900, equal_clients=True)
     ref = run(method="fedavg", **base)
     test = run(method="scaffold", **base)
     assert abs(fed_val(test) - fed_val(ref)) < 0.5
