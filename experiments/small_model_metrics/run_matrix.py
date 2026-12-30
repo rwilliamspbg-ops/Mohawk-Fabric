@@ -40,6 +40,10 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--outdir", type=Path,
                    default=Path(__file__).resolve().parent / "matrix_runs")
     p.add_argument("--summary-out", type=Path, default=None)
+    p.add_argument("--clients", type=int, default=2)
+    p.add_argument("--non-iid-alpha", type=float, default=0.0)
+    p.add_argument("--client-min-windows", type=int, default=50)
+    p.add_argument("--local-epochs", type=int, default=1)
     p.add_argument("--data", type=Path, default=None)
     p.add_argument("--no-fedavg", action="store_true")
     return p.parse_args()
@@ -87,6 +91,14 @@ def run_seed(seed: int, args: argparse.Namespace, script: Path) -> dict:
         str(args.lr),
         "--weight-decay",
         str(args.weight_decay),
+        "--clients",
+        str(args.clients),
+        "--non-iid-alpha",
+        str(args.non_iid_alpha),
+        "--client-min-windows",
+        str(args.client_min_windows),
+        "--local-epochs",
+        str(args.local_epochs),
         "--time-budget",
         str(args.time_budget),
         "--log-every",
@@ -125,6 +137,7 @@ def main() -> int:
 
     print(f"[matrix] seeds={args.seeds} epochs={args.epochs} "
           f"fedavg_rounds={args.fedavg_rounds or args.epochs} "
+          f"clients={args.clients} non_iid_alpha={args.non_iid_alpha} "
           f"model={args.n_layers}L/d{args.d_model}/ffn{args.ffn_dim} "
           f"parallel={args.parallel}", flush=True)
 

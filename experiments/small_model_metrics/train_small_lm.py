@@ -7,7 +7,7 @@ WHAT THIS IS
 A single-machine demonstration (CPU by default, CUDA when available): download/verify Tiny Shakespeare, tokenize
 characters, train a small causal Transformer from scratch, and report
 train/val loss, validation perplexity, bits-per-byte, and a few samples.
-Optionally runs a clearly-labelled 2-client FedAvg simulation (split rows, local
+Optionally runs a clearly-labelled N-client FedAvg simulation (split rows, local
 training, weight averaging, re-eval) against a centralized baseline.
 
 WHAT THIS IS NOT
@@ -28,6 +28,8 @@ import json
 import math
 import os
 import platform
+
+import numpy as np
 import sys
 import time
 import tracemalloc
@@ -127,6 +129,35 @@ def split_windows(
     n_val = max(1, int(round(len(windows) * val_fraction)))
     val_idx, train_idx = perm[:n_val], perm[n_val:]
     return windows[train_idx].contiguous(), windows[val_idx].contiguous()
+
+
+def dirichlet_counts(
+    n: int,
+    clients: int,
+    alpha: float,
+    min_windows: int,
+    seed: int,
+) -> list[int]:
+    """Non-overlapping client counts from a Dirichlet(alpha) partition."""
+    rng = np.random.default_rng(seed)
+    prop = rng.dirichlet([alpha] * clients)
+    counts = np.floor(prop * n).astype(int)
+    minw = min(min_windows, n // clients)
+    counts = np.maximum(counts, minw)
+    diff = n - int(counts.sum())
+    if diff > 0:
+        counts[int(np.argmax(prop))] += diff
+    elif diff < 0:
+        for i in np.argsort(prop)[::-1]:
+            if diff == 0:
+                break
+            removable = counts[i] - minw
+            if removable <= 0:
+                continue
+            take = min(removable, -diff)
+            counts[i] -= take
+            diff += take
+    return counts.tolist()
 
 
 # --------------------------------------------------------------------------- #
@@ -334,6 +365,10 @@ def parse_args() -> argparse.Namespace:
                    help="FedAvg rounds (default: --epochs)")
     p.add_argument("--local-epochs", type=int, default=1, help="local epochs per FedAvg round")
     p.add_argument("--clients", type=int, default=2)
+    p.add_argument("--non-iid-alpha", type=float, default=0.0,
+                   help="Dirichlet alpha for client partitioning; 0 = IID random chunks")
+    p.add_argument("--client-min-windows", type=int, default=50,
+                   help="minimum windows per client for non-IID splits")
     p.add_argument("--val-fraction", type=float, default=0.1)
     p.add_argument("--d-model", type=int, default=192)
     p.add_argument("--n-layers", type=int, default=4)
@@ -488,12 +523,26 @@ def main() -> int:
     fedavg_rounds = args.fedavg_rounds if args.fedavg_rounds is not None else args.epochs
     if not args.no_fedavg:
         print(f"\n[fedavg] {args.clients} clients, {fedavg_rounds} rounds x "
-              f"{args.local_epochs} local epoch(s), row-split train data", flush=True)
+              f"{args.local_epochs} local epoch(s), partitioned train data", flush=True)
         # Split train rows (windows) across clients, disjoint.
         g = torch.Generator().manual_seed(args.seed + 1)
         perm = torch.randperm(len(train_w), generator=g)
-        chunks = torch.chunk(perm, args.clients)
+        if args.non_iid_alpha > 0:
+            counts = dirichlet_counts(
+                len(train_w), args.clients, args.non_iid_alpha,
+                args.client_min_windows, args.seed + 1,
+            )
+            chunks = torch.split(perm, counts)
+            split_desc = (
+                f"Dirichlet(alpha={args.non_iid_alpha:g}) non-IID window partition "
+                f"({args.clients} clients, min {args.client_min_windows} windows)"
+            )
+        else:
+            chunks = torch.chunk(perm, args.clients)
+            split_desc = "disjoint random split of centralized train windows (IID)"
         client_windows = [train_w[c].contiguous() for c in chunks]
+        client_sizes = [len(cw) for cw in client_windows]
+        print(f"  split: {split_desc}", flush=True)
         for c, cw in enumerate(client_windows):
             print(f"  client {c}: {len(cw):,} windows", flush=True)
 
@@ -528,9 +577,10 @@ def main() -> int:
             if deadline is not None and time.time() > deadline:
                 print("  [fedavg] time budget reached, stopping rounds early", flush=True)
                 break
+            client_losses = []
             for c in range(args.clients):
                 client_models[c].load_state_dict(global_model.state_dict())
-                _, updates, _ = train_epochs(
+                train_loss, updates, _ = train_epochs(
                     client_models[c],
                     client_windows[c],
                     epochs=args.local_epochs,
@@ -541,22 +591,32 @@ def main() -> int:
                     deadline=None,
                 )
                 fedavg_updates += updates
+                client_losses.append({
+                    "client": c,
+                    "windows": len(client_windows[c]),
+                    "train_loss": round(float(train_loss), 6),
+                })
             avg_state = fedavg_weight_average(
                 [m.state_dict() for m in client_models]
             )
             global_model.load_state_dict(avg_state)
             m = evaluate(global_model, val_w, args.batch_size, device, tokenizer.token_bytes)
-            round_metrics.append({"round": r + 1, "val": m})
+            round_metrics.append({"round": r + 1, "val": m, "clients": client_losses})
             print(f"  round {r + 1}/{fedavg_rounds} val_nats/token {m['nats_per_token']:.4f} "
                   f"ppl {m['perplexity']:.2f} bpb {m['bits_per_byte']:.4f}", flush=True)
         fedavg_metrics = evaluate(global_model, val_w, args.batch_size, device, tokenizer.token_bytes)
         fedavg_train = evaluate(global_model, train_w, args.batch_size, device, tokenizer.token_bytes)
         fedavg_block = {
-            "label": "standalone 2-client FedAvg simulation (toy, single machine)",
+            "label": f"standalone {args.clients}-client FedAvg simulation (toy, single machine)",
             "clients": args.clients,
             "rounds": fedavg_rounds,
             "local_epochs_per_round": args.local_epochs,
-            "client_split": "disjoint random split of centralized train windows",
+            "client_split": split_desc,
+            "non_iid_alpha": args.non_iid_alpha if args.non_iid_alpha > 0 else None,
+            "client_sizes": client_sizes,
+            "client_final_train_losses": [
+                c["train_loss"] for c in round_metrics[-1]["clients"]
+            ] if round_metrics else [],
             "aggregation": "uniform mean of client state dicts (FedSGD-style averaging)",
             "centralized_optimizer_updates": train_updates,
             "fedavg_optimizer_updates": fedavg_updates,
@@ -564,7 +624,7 @@ def main() -> int:
             "train": fedavg_train,
             "round_metrics": round_metrics,
             "note": (
-                "Toy simulation: one process, two in-memory models, plain weight averaging. "
+                f"Toy simulation: one process, {args.clients} in-memory models, plain weight averaging. "
                 "Not a product FL deployment and not a claim about Mohawk Fabric quality, "
                 "security, or real-client behavior."
             ),
@@ -638,6 +698,8 @@ def main() -> int:
             "batch_size": args.batch_size,
             "epochs": args.epochs,
             "fedavg_rounds": fedavg_rounds,
+            "clients": args.clients,
+            "non_iid_alpha": args.non_iid_alpha,
             "grad_clip": 1.0,
             "centralized_optimizer_updates": train_updates,
             "time_budget_seconds": args.time_budget,
@@ -657,7 +719,8 @@ def main() -> int:
         "samples": samples,
         "reproduce": {
             "command": "python3 experiments/small_model_metrics/train_small_lm.py "
-                       f"--epochs {args.epochs} --data {data_path}",
+                       f"--epochs {args.epochs} --clients {args.clients} "
+                       f"--non-iid-alpha {args.non_iid_alpha} --data {data_path}",
         },
     }
 
@@ -681,8 +744,10 @@ def main() -> int:
     if fedavg_block is not None:
         lines += [
             "--- FedAvg simulation (toy, standalone) ---",
-            f"clients={args.clients} rounds={args.epochs} local_epochs={args.local_epochs} "
-            f"updates={fedavg_updates}",
+            f"clients={args.clients} rounds={args.fedavg_rounds if args.fedavg_rounds is not None else args.epochs} "
+            f"local_epochs={args.local_epochs} updates={fedavg_updates}",
+            f"split={split_desc}",
+            f"client_sizes={client_sizes}",
             f"val loss {fedavg_metrics['nats_per_token']:.4f} nats/token, "
             f"ppl {fedavg_metrics['perplexity']:.2f}, bpb {fedavg_metrics['bits_per_byte']:.4f}",
             "Not a product FL deployment or quality claim.",
