@@ -16,7 +16,8 @@
   and 3 sampled generations.
 - Optionally runs a 2-client FedAvg simulation (disjoint row split, 1 local epoch per
   client per round, uniform weight averaging, re-eval) against a centralized baseline
-  with the same number of full-data passes.
+  with the same number of full-data passes. The separate 8-round/3-seed matrix below
+  is not compute-matched.
 
 ## What this is not
 
@@ -125,6 +126,34 @@ which is expected for a toy averaging scheme that does 2 client passes per round
 fresh global average and no server-side scheduling/regularization. More rounds or local
 epochs would likely close part of the gap; this experiment does not tune for that.
 
+## Larger model / longer rounds / seed matrix
+
+A second run uses a larger model and more FedAvg rounds, with three seeds:
+5 layers, d_model 224, FFN 768, 2,781,440 params; 6 centralized epochs;
+8 FedAvg rounds x 2 clients x 1 local epoch; seq 128, batch 32, lr 1e-3;
+seeds 42/43/44; three jobs in parallel, 5 threads/job; CPU only (torch
+2.14.1+cpu); ~2,950 s per seed (~49 min wall for the matrix).
+
+| Seed | Centralized val | FedAvg val (round 8) | Delta |
+| ---: | ---: | ---: | ---: |
+| 42 | 1.4354 | 1.4593 | +0.0240 |
+| 43 | 1.4604 | 1.4482 | -0.0122 |
+| 44 | 1.4394 | 1.4521 | +0.0128 |
+| Mean ± std | 1.4450 ± 0.0134 | 1.4532 ± 0.0057 | +0.0082 ± 0.0185 |
+
+FedAvg after 8 rounds is close to centralized; the mean delta is small and the
+sign is not consistent across seeds (seed 43 is better for FedAvg). This is a
+convergence read, not a compute-matched FL benchmark: 8 FedAvg rounds x 2
+half-data clients = 8 full-data passes vs 6 centralized epochs. Per-epoch
+centralized and per-round FedAvg metrics, throughput, and peak tracemalloc are
+in `matrix/seed_*/results.json`; the aggregate is `results_matrix.json` /
+`matrix_summary.txt`. `run_matrix.py` adds the seed aggregation.
+
+Metrics added: per-epoch centralized val loss/ppl/bpb, per-round FedAvg val
+loss/ppl/bpb, centralized tokens/s and updates/s, peak tracemalloc, device, and
+seed mean/std. `--device auto|cpu|cuda` selects the device (CUDA when available);
+this run was CPU-only.
+
 Samples (full text in `samples.txt`; temperature 0.8, top-k 40, seeded):
 
 ```text
@@ -162,19 +191,25 @@ Gentlemio's stamber the isemb
 ## Limitations
 
 - Toy scope: one process, two in-memory models, uniform averaging, equal client weights,
-  1 local epoch/round, 6 rounds, no network/transport, no authentication, no secure
-  aggregation, no privacy budget, no straggler/poisoning/robustness testing.
+  1 local epoch/round, 6 baseline / 8 matrix rounds, no network/transport, no
+  authentication, no secure aggregation, no privacy budget, no
+  straggler/poisoning/robustness testing. The matrix is not compute-matched
+  (8 vs 6 full-data passes).
 - Centralized baseline and FedAvg are trained from the same architecture/settings, but
   FedAvg is not tuned (rounds/local epochs/lr) and is not compute-identical at the
   optimizer-step level beyond the pass count noted above.
-- 6 epochs, fixed lr, no validation-based early stopping or hyperparameter search;
-  non-overlapping windows; no dropout. Results will differ with different seeds/epochs.
+- 6 centralized epochs / 8 FedAvg rounds in the matrix, fixed lr, no
+  validation-based early stopping or hyperparameter search; non-overlapping
+  windows; no dropout. Three seeds only; results differ with seeds/epochs, and
+  the matrix delta is within seed noise.
 - Char-level, 1 MB corpus, tiny model: low absolute quality is expected; do not read
   samples or metrics as product quality or as a benchmark of Mohawk Fabric.
 - bpb uses exact per-token UTF-8 byte lengths (1 byte/token here because the corpus is
   ASCII). Perplexity is `exp(mean nats/token)`.
 - Hardware-specific timing; not comparable to GPU runs or to the B venv (different
   torch version/thread count). This host had 16 logical cores / 25.4 GB RAM.
+  CPU-only: no CUDA/ROCm in this environment; the AMD 860M is exposed through
+  Vulkan/OpenCL but there is no PyTorch backend, so the larger run is CPU.
 
 ## Reproducibility notes
 
@@ -186,6 +221,13 @@ Gentlemio's stamber the isemb
 ```bash
 python3 experiments/small_model_metrics/train_small_lm.py \
   --epochs 6 --threads 12 --time-budget 1500 --log-every 1
+
+# larger/longer/3-seed matrix (writes matrix/seed_*/results.json + aggregate)
+python3 experiments/small_model_metrics/run_matrix.py \
+  --seeds 42 43 44 --epochs 6 --fedavg-rounds 8 \
+  --d-model 224 --n-layers 5 --ffn-dim 768 \
+  --threads-per-job 5 --parallel 3 --time-budget 3600 \
+  --outdir /tmp/matrix_v2
 ```
 
 - PR: #19 — https://github.com/rwilliamspbg-ops/Mohawk-Fabric/pull/19
