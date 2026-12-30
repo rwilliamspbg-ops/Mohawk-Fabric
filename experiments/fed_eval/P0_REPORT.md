@@ -10,7 +10,7 @@
 2. SCAFFOLD zero controls / 1 round == FedAvg
 3. Multi-Krum f=0 == FedAvg
 4. FedNova equal shards == FedAvg
-5. SCAFFOLD IID/equal shards, 3 rounds, within 0.5 nats/token of FedAvg
+5. SCAFFOLD IID/equal shards, 10 rounds, within 0.5 nats/token of FedAvg
 6. Multi-Krum selects the 3 honest synthetic clients over 1 outlier
 7. Same seed/config is deterministic
 
