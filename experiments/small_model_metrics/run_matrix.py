@@ -89,6 +89,8 @@ def run_seed(seed: int, args: argparse.Namespace, script: Path) -> dict:
         str(args.weight_decay),
         "--time-budget",
         str(args.time_budget),
+        "--log-every",
+        "1",
     ]
     if args.fedavg_rounds is not None:
         cmd += ["--fedavg-rounds", str(args.fedavg_rounds)]

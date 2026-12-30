@@ -4,7 +4,7 @@ Standalone tiny causal language-model experiment (training + metrics).
 
 WHAT THIS IS
 ------------
-A single-machine, CPU-only demonstration: download/verify Tiny Shakespeare, tokenize
+A single-machine demonstration (CPU by default, CUDA when available): download/verify Tiny Shakespeare, tokenize
 characters, train a small causal Transformer from scratch, and report
 train/val loss, validation perplexity, bits-per-byte, and a few samples.
 Optionally runs a clearly-labelled 2-client FedAvg simulation (split rows, local
@@ -575,7 +575,7 @@ def main() -> int:
 
     elapsed = time.time() - t0
     train_tokens = len(train_w) * args.seq_len * args.epochs
-    tracemalloc_current, tracemalloc_peak = tracemalloc.get_traced_memory()
+    _, tracemalloc_peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
     cuda_peak = torch.cuda.max_memory_allocated() if device.type == "cuda" else 0
     results = {
