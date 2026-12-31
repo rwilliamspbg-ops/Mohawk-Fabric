@@ -5,7 +5,7 @@ FL_REAL_PYTHON ?= $(if $(wildcard .venv-fl/bin/python),.venv-fl/bin/python,$(if 
 FL_REAL_LLAMA_SRC ?= /home/ryan/.local/llama/src
 FL_LLAMA_COMMIT ?= 7f6ead1
 
-.PHONY: verify test build lint contract licenses fmt clean two-node failover authz parity phase2 fl-beta fl-beta-real fl-real-env fl-llama-build fl-real-env-check fl-beta-full helm-gateway-check fed-eval-fast fed-eval-dp-fast fed-eval-p2 fed-eval-p3-fast fed-eval-p3
+.PHONY: verify test build lint contract licenses fmt clean two-node failover authz parity phase2 fl-beta fl-beta-real fl-real-env fl-llama-build fl-real-env-check fl-beta-full helm-gateway-check fed-eval-fast fed-eval-dp-fast fed-eval-p2 fed-eval-p3-fast fed-eval-p3 wan-bft-smoke wan-bft-full
 
 verify: lint test contract licenses helm-gateway-check
 
@@ -50,6 +50,14 @@ fed-eval-p3-fast:
 fed-eval-p3: fed-eval-p3-fast
 	cd experiments/fed_eval && $(PY) run_byz_matrix.py --preset full --outdir results_p3_byz --parallel 12
 	cd experiments/fed_eval && $(PY) plot_byz_matrix.py --summary results_p3_byz/summary.csv --outdir results_p3_byz/plots
+
+# Controlled 9-process WAN/BFT approximation. Smoke is 32 configs / 2 rounds / 1 seed;
+# full is the 288-cell matrix (4 aggregators x 2 f x 2 Sybil x 6 attacks x 3 seeds).
+wan-bft-smoke:
+	cd experiments/fed_eval && $(PY) run_wan_bft.py --outdir results_wan_bft_smoke --rounds 2 --seeds 42 --retries 3
+
+wan-bft-full:
+	cd experiments/fed_eval && $(PY) run_wan_bft.py --outdir results_wan_bft --rounds 3 --seeds 42 43 44 --retries 3
 
 build:
 	$(CARGO) build --workspace

@@ -64,6 +64,10 @@ class Link:
         self.rng = rng or random.Random()
         self.seq = 0
         self.last_seq = 0
+        # Data frames can arrive on this socket while this endpoint is waiting
+        # for its own ACK.  Buffer them (and ACK them) so the sender is not
+        # interrupted by the next round's model; recv() drains them first.
+        self.pending: list[Any] = []
         self.stats = {
             "sent": 0,
             "dropped": 0,
@@ -104,7 +108,11 @@ class Link:
                             self.stats["acks"] += 1
                             return
                         if frame.get("type") == "data":
-                            raise RuntimeError("data frame received while waiting for ACK")
+                            # Incoming data while sending: ACK and buffer it.
+                            self._send_ack(int(frame["seq"]))
+                            self.pending.append(frame["obj"])
+                            self.stats["duplicate"] += 1
+                            continue
                         # Unexpected ACK: ignore and keep waiting.
                 except socket.timeout:
                     self.stats["ack_timeouts"] += 1
@@ -117,6 +125,8 @@ class Link:
 
     def recv(self) -> Any:
         """Receive one application message, ACK it, and return its payload."""
+        if self.pending:
+            return self.pending.pop(0)
         while True:
             frame = _recv_frame(self.sock)
             if frame.get("type") == "ack":
