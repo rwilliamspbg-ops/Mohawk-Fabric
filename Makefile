@@ -5,7 +5,7 @@ FL_REAL_PYTHON ?= $(if $(wildcard .venv-fl/bin/python),.venv-fl/bin/python,$(if 
 FL_REAL_LLAMA_SRC ?= /home/ryan/.local/llama/src
 FL_LLAMA_COMMIT ?= 7f6ead1
 
-.PHONY: verify test build lint contract licenses fmt clean two-node failover authz parity phase2 fl-beta fl-beta-real fl-real-env fl-llama-build fl-real-env-check fl-beta-full helm-gateway-check fed-eval-fast
+.PHONY: verify test build lint contract licenses fmt clean two-node failover authz parity phase2 fl-beta fl-beta-real fl-real-env fl-llama-build fl-real-env-check fl-beta-full helm-gateway-check fed-eval-fast fed-eval-dp-fast fed-eval-p2
 
 verify: lint test contract licenses helm-gateway-check
 
@@ -13,9 +13,12 @@ test:
 	cd control-plane && $(GO) test ./...
 	$(CARGO) test --workspace
 
-# Fast CPU gates for the toy fed_eval harness (Phase 0). Requires torch+pytest;
-# does not run the full 63-run matrix or any GPU/WAN job.
-fed-eval-fast:
+# Fast CPU gates for the toy fed_eval harness (Phase 0/1/2 fast). Requires torch+pytest;
+# does not run the full 63-run matrix, the DP 6-round utility, or any GPU/WAN job.
+fed-eval-dp-fast:
+	cd experiments/fed_eval && $(PY) -m pytest -q tests/test_dp_sgd_phase2.py -m "not slow"
+
+fed-eval-fast: fed-eval-dp-fast
 	cd experiments/fed_eval && $(PY) -m pytest -q \
 		tests/test_secure_agg.py \
 		tests/test_secure_agg_same_state_exact.py \
@@ -29,6 +32,11 @@ fed-eval-fast:
 # Requires `cryptography` for native_secagg (pip install cryptography).
 fed-eval-p1: fed-eval-fast
 	cd experiments/fed_eval && $(PY) bench_secagg_modes.py
+
+# Phase 2 DP slow/utility + benchmark (not part of the fast gate).
+fed-eval-p2: fed-eval-fast
+	cd experiments/fed_eval && $(PY) -m pytest -q tests/test_dp_sgd_phase2.py -m slow
+	cd experiments/fed_eval && $(PY) bench_dp_modes.py --outdir results_p2_dp_sgd
 
 build:
 	$(CARGO) build --workspace

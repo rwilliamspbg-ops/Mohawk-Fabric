@@ -59,7 +59,11 @@ application-level latency/loss with retransmission, but these are toy models,
 not a production network or DP/BFT claim. The harness's per-parameter Gaussian
 noise/epsilon derivation is not the accountant above and is not a formal DP
 guarantee; see [CLAIM_BOUNDARY.md](CLAIM_BOUNDARY.md) for the single boundary
-and reproduction metadata. Next: sampled DP-SGD with a maintained accountant
-(e.g. RDP/PLD with Poisson sampling), and an IP-level latency/loss/bandwidth
-probe (e.g. netem) if TCP retransmission semantics are wanted rather than
-application-message loss.
+and reproduction metadata. The fed_eval harness now also has
+`--dp-mode=dp-sgd` (per-example clipping, noise on the clipped sum, Poisson
+sampling, integer-order sampled-Gaussian RDP) plus a non-accounting
+`update-noise` mode; the full-batch linear accountant above remains a separate
+mechanism. See `P2_DP_SGD.md`. Remaining DP work: PLD/fractional-alpha and
+participation/dropout accounting for the harness, larger-model/benchmark, GPU,
+and an IP-level latency/loss/bandwidth probe (e.g. netem) if TCP retransmission
+semantics are wanted rather than application-message loss.

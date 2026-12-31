@@ -1,7 +1,7 @@
 name: fed-eval-p0
 
-# Fast CPU gates for the toy fed_eval harness (Phase 0: claims/CI hardening).
-# Does not run the full 63-run matrix or any GPU/WAN job.
+# Fast CPU gates for the toy fed_eval harness (Phase 0/1/2 fast).
+# Does not run the full 63-run matrix, the DP 6-round utility, or any GPU/WAN job.
 
 on:
   push:
@@ -33,6 +33,11 @@ jobs:
             experiments/fed_eval/tests/test_secure_agg_same_state_exact.py \
             experiments/fed_eval/tests/test_secure_agg_deterministic.py \
             experiments/fed_eval/tests/test_p0_security_wiring.py
+
+      - name: Fast DP phase 2 gates (CPU, tiny configs)
+        run: |
+          python -m pytest -q \
+            experiments/fed_eval/tests/test_dp_sgd_phase2.py -m "not slow"
 
       - name: Regenerate secure-vs-plain residual artifact
         run: python experiments/fed_eval/measure_secure_residual.py

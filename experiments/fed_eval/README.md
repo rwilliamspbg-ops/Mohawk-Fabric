@@ -57,6 +57,10 @@ Key observations from this matrix:
 - `results_63/summary_chart.svg`: chart.
 - `results_63/<method>__<attack>__<seed>.json`: per-config round metrics, drift, communication volume, wall time, parameters.
 - `results_63/run_63.log`: remote runner log.
+- `dp_accountant.py`, `dp_sgd.py`: integer-order sampled-Gaussian RDP accountant and DP-SGD local trainer/planner.
+- `bench_dp_modes.py`, `P2_DP_SGD.md`: Phase 2 mode/epsilon benchmark and report.
+- `results_p2_dp_sgd/mode_matrix.json`, `epsilon_table.csv`: Phase 2 benchmark artifacts.
+- `tests/test_dp_sgd_phase2.py`: Phase 2 DP mechanism/accountant/mode/failure/regression tests (16: 14 fast, 2 slow).
 
 ## Reproduce
 
@@ -131,10 +135,51 @@ controlled microbenchmark, not a product/performance claim. Artifact:
 `P11_SECURE_AGGREGATION.md`.
 
 
+## Phase 2 — DP-SGD modes
+
+`--dp-mode {none,update-noise,dp-sgd}` selects the DP path. If `--dp-mode`
+is omitted, the CLIs select `update-noise` when legacy `--dp-sigma`/`--dp-clip`/
+`--dp-epsilon` is present, otherwise `none`; an explicit `none` wins. The matrix
+runner defaults to `none` and keeps the 63-run baseline/schema unchanged. DP
+matrix summary CSVs include `dp_epsilon_mean`/`dp_sigma_mean` when a DP row is
+present; the all-none header is unchanged. `dp-sgd` is
+client-side per-example clipping + Gaussian noise `sigma*C` on the clipped sum,
+with Poisson sampling and an integer-order sampled-Gaussian RDP accountant
+(FedAvg-only, attack=none, dropout=0, no BFT; epsilon solved or computed per
+client/worst-case). `update-noise` is the legacy non-accounting per-client
+update noise (epsilon None; `--dp-epsilon` is only a sigma heuristic). `none`
+is no DP.
+
+Fixed tiny config (seed 42, 3 clients, 6 rounds, `data_limit=256`, batch 16,
+small model, CPU; centralized 3.191867): none val 2.907564; update-noise
+sigma 0.5 val 4.779697 (non-accounting, unstable at 6 rounds); dp-sgd sigma
+1.0 epsilon 13.025110 val 3.205253; sigma 0.5 epsilon 55.007201 val 3.138434;
+epsilon-3 solved sigma 2.658689 epsilon 3.0 val 3.432617; dp-sgd sigma 1.0
+with toy/native SecAgg is val 3.205253 (native verifies, quantization error
+7.53e-6). These are toy utility observations, not a privacy/utility or
+deployment tradeoff. Artifacts: `P2_DP_SGD.md`,
+`results_p2_dp_sgd/mode_matrix.json`, `epsilon_table.csv`, and
+`tests/test_dp_sgd_phase2.py` (16 tests: 14 fast, 2 slow).
+
+```bash
+python experiments/fed_eval/bench_dp_modes.py --outdir experiments/fed_eval/results_p2_dp_sgd
+python -m pytest -q experiments/fed_eval/tests/test_dp_sgd_phase2.py -m "not slow"
+python -m pytest -q experiments/fed_eval/tests/test_dp_sgd_phase2.py -m slow
+
+# explicit DP matrix row (default none is unchanged)
+python experiments/fed_eval/run_fed_eval.py --methods fedavg --attacks none \
+  --seeds 42 --rounds 2 --clients 3 --data-limit 128 --threads 1 \
+  --device cpu --secagg-mode none --no-bft-protection \
+  --dp-mode dp-sgd --dp-noise-multiplier 1.0 --dp-clip 1.0 --dp-batch-size 16 \
+  --outdir /tmp/matrix_dp
+```
+
+
 ## Claim boundaries / limitations
 
 - Toy single-process simulation; clients are in-process, not separate network participants.
-- No network transport, latency, security, privacy, secure aggregation, differential privacy, or BFT proof.
+- No network transport, latency, security, secure aggregation, or BFT proof; the native SecAgg path is a single-process semi-honest skeleton.
+- DP modes: `none` is no DP; `update-noise` is non-accounting Gaussian update noise (epsilon None, not formal DP); `dp-sgd` is client-side per-example DP-SGD with an integer-order sampled-Gaussian RDP accountant under Poisson sampling, FedAvg-only, attack=none, dropout=0, no BFT, and reported steps. It is a mechanism-level toy claim, not a product/deployment/participation-privacy guarantee; it excludes SecAgg quantization/dropout/malicious clients and PLD/fractional-alpha. See `P2_DP_SGD.md`.
 - SCAFFOLD is a control-variate approximation; FedNova uses data-size weights; Multi-Krum is synchronous weight-space Krum with f=1, not a full robustness proof.
 - The 63-run matrix is only α=1.0, 10 rounds, 3 clients, 3 seeds. Heterogeneity α ∈ {0.1,0.5,1.0,10.0} and rounds {6,10,20} were not run in this 63-run matrix.
 - FedAvg/FedProx/SCAFFOLD/FedNova attack rows use Multi-Krum when BFT is ON; they are not vulnerable FedAvg attack results.
