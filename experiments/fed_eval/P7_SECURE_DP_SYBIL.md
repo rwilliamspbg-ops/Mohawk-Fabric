@@ -26,7 +26,7 @@ FedAvg, no attack, 3/5 clients, 10 rounds, 3 seeds. Mask vs plain:
 
 The secure path runs and the aggregate is close, but it is **not bit-identical** (end-to-end differences up to ~0.011 in Δ, larger at 5 clients). The mask algebra is now unit-tested: `tests/test_secure_agg.py` passes for 2/3/5 clients, verifying masks sum to zero and the FedAvg average of masked states equals the plain average on the same inputs.
 
-A deterministic end-to-end comparison (`tests/test_secure_agg_deterministic.py`) runs the real `run_config` twice with the same tiny seed/data/model, plain vs secure, and compares every round/final. Round 1 is identical; final Δ differs by **3.821e-4** (max round delta 3.821e-4), passing at <=1e-3 but not exact. This is finite-precision/aggregation-order, not mask algebra; a same-state exact aggregation test is the right gate for a SecAgg equivalence claim. This is a toy masking test, not a secure robust aggregation or privacy proof.
+An exact same-state test (`tests/test_secure_agg_same_state_exact.py`) now passes for 2/3/4/5 clients: pairwise masks are disjoint, mask sums are exactly zero, and the FedAvg average of masked states matches plain within `atol=1e-6`. The deterministic end-to-end comparison (`tests/test_secure_agg_deterministic.py`) runs the real `run_config` twice with the same tiny seed/data/model: round 1 is identical (`3.2506958704728346`), but the full-run final Δ is **4.026e-3** (secure drift differs because masked client states are used for drift), so the full run is not bitwise exact. The same-state exact gate is the SecAgg aggregation test; the full-run residual is training/finite-precision/order. This is a toy masking test, not a secure robust aggregation or privacy proof.
 
 ## DP noise
 

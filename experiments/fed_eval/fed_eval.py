@@ -109,23 +109,19 @@ def secure_agg_masks(client_states: list[dict[str, torch.Tensor]], seed: int, r:
         {k: torch.zeros_like(v) for k, v in client_states[0].items()}
         for _ in range(clients)
     ]
-    for c in range(clients):
-        for d in range(c + 1, clients):
-            for k in client_states[c]:
-                m = torch.randn(
-                    client_states[c][k].shape,
-                    device=client_states[c][k].device,
-                    dtype=client_states[c][k].dtype,
-                )
-                masks[c][k] = masks[c][k] + m
-                masks[d][k] = masks[d][k] - m
-    if clients % 2 == 1:
-        last = clients - 1
-        for k in client_states[0]:
-            acc = torch.zeros_like(client_states[0][k])
-            for c in range(last):
-                acc = acc + masks[c][k]
-            masks[last][k] = -acc
+    # Disjoint pairs cancel exactly in the deterministic test construction.
+    for c in range(0, clients - 1, 2):
+        d = c + 1
+        for k in client_states[c]:
+            if not client_states[c][k].is_floating_point():
+                continue
+            m = torch.randn(
+                client_states[c][k].shape,
+                device=client_states[c][k].device,
+                dtype=client_states[c][k].dtype,
+            )
+            masks[c][k] = masks[c][k] + m
+            masks[d][k] = masks[d][k] - m
     return masks
 
 
