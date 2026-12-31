@@ -4,7 +4,7 @@ Living checklist for the improvement roadmap. Phase 0 is verified locally; later
 
 | Phase | Status | Notes / gates |
 |---|---|---|
-| 0 — Harden claims (CI + residuals) | **Complete locally** | 22 fast tests pass; slow P0 invariants 7 pass; residual max final 8.07e-3, max round 1.047e-2, round-1 0, bound 2e-2, pass; `CLAIM_BOUNDARY.md`; `fed-eval-p0.yml`; `make fed-eval-fast`. Not pushed until final review. |
+| 0 — Harden claims (CI + residuals) | **Complete and pushed** | 22 fast tests pass (Python 3.12 and 3.14); WAN link tests 3/3; slow P0 invariants 7 pass; residual max final 8.07e-3, max round 1.047e-2, round-1 0, bound 2e-2, pass; `CLAIM_BOUNDARY.md`; `fed-eval-p0.yml`; `make fed-eval-fast`. The WAN test import path was fixed for repo-root collection. |
 | 1 — Real Secure Aggregation | Not started | Toy pairwise mask path remains a baseline only. Need `toy \| flower_secagg \| native_secagg`, plaintext-match, dropout, threat model, time/bytes comparison. |
 | 2 — Proper DP | Not started | Current update noise is non-accounting. Need client-side DP-SGD, sampling-aware RDP/PLD accountant, flags, epsilon-utility tables. |
 | 3 — Byzantine / Sybil matrix | Not started | Multi-Krum/label-flip/scale/adaptive exist; need coordinate median/trimmed mean, sign-flip/Gaussian/adaptive, separate `--byzantine-f` vs `--sybil-identities`, n/f grids, ≥5 seeds, CSV/plots. |
