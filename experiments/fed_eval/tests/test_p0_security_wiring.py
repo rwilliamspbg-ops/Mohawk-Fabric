@@ -322,8 +322,9 @@ def test_secure_vs_plain_full_run_residual_bounded() -> None:
     assert max_final <= bound, (max_final, bound, per_seed)
     assert max_round <= bound, (max_round, bound, per_seed)
     # Round 1 must already agree: the divergence is RNG-stream driven, not a
-    # first-round aggregation error.
-    assert max_round1 <= 1e-9, (max_round1, per_seed)
+    # first-round aggregation error. The tiny float32 run can differ by ~1e-7
+    # across torch/CPU builds, so assert float noise, not bitwise equality.
+    assert max_round1 <= 1e-6, (max_round1, per_seed)
 
 
 def test_no_bft_matrix_smoke(tmp_path: Path) -> None:
