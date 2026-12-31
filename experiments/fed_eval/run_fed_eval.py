@@ -114,6 +114,18 @@ def main() -> int:
                    help="Client 0 alternates label-flip/scale each round; BFT mode still depends on --no-bft-attacks.")
     p.add_argument("--sybil-clients", type=int, default=0,
                    help="Duplicate client 0's shard on the last N identities and include them in the Byzantine set.")
+    p.add_argument("--dp-clip", type=float, default=0.0,
+                   help="Clip per-client update norm before DP noise (0 disables).")
+    p.add_argument("--dp-epsilon", type=float, default=0.0,
+                   help="Target epsilon; with --dp-clip/--dp-delta, derive Gaussian sigma.")
+    p.add_argument("--dp-delta", type=float, default=1e-5,
+                   help="DP delta for epsilon-derived sigma.")
+    p.add_argument("--wan-latency-ms", type=float, default=0.0,
+                   help="Simulated per-round WAN latency.")
+    p.add_argument("--wan-bandwidth-mbps", type=float, default=0.0,
+                   help="Simulated WAN bandwidth; 0 disables bandwidth delay.")
+    p.add_argument("--wan-loss", type=float, default=0.0,
+                   help="Per-client round drop probability (0 disables).")
     p.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     p.add_argument("--threads", type=int, default=2)
     p.add_argument("--parallel", type=int, default=1)
@@ -142,6 +154,12 @@ def main() -> int:
                     "dp_sigma": float(args.dp_sigma),
                     "adaptive_attack": bool(args.adaptive_attack),
                     "sybil_clients": int(args.sybil_clients),
+                    "dp_clip": float(args.dp_clip),
+                    "dp_epsilon": float(args.dp_epsilon),
+                    "dp_delta": float(args.dp_delta),
+                    "wan_latency_ms": float(args.wan_latency_ms),
+                    "wan_bandwidth_mbps": float(args.wan_bandwidth_mbps),
+                    "wan_loss": float(args.wan_loss),
                     "weight_decay": args.weight_decay,
                     "seq_len": args.seq_len,
                     "d_model": args.d_model,
@@ -214,6 +232,8 @@ def main() -> int:
             "Secure aggregation is a toy pairwise-masked FedAvg test, not secure robust aggregation or a privacy proof.",
             "DP is Gaussian update noise, not formal DP-SGD/privacy accounting.",
             "Adaptive attack alternates label-flip/scale for all Byzantine clients; Sybil duplicates client 0's shard on fake identities and includes them in the Byzantine set.",
+            "DP epsilon derivation is a Gaussian-mechanism approximation for a clipped per-client update, not full DP-SGD/privacy amplification.",
+            "WAN is an in-process delay/loss simulation, not a real network; WAN loss drops clients before aggregation.",
             "Results are for the stated 2.78M model, 3 clients, alpha=1.0, 10 rounds, 3 seeds only.",
         ],
         "configs": results,

@@ -327,7 +327,21 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
             m = base.evaluate(client_models[c], cw, int(cfg["batch_size"]), device, bytes_dev)
             client_losses[c]["loss"] = m["nats_per_token"]
 
+        dp_clip = float(cfg.get("dp_clip", 0.0))
+        dp_epsilon = float(cfg.get("dp_epsilon", 0.0))
+        dp_delta = float(cfg.get("dp_delta", 1e-5))
         dp_sigma = float(cfg.get("dp_sigma", 0.0))
+        if dp_epsilon > 0 and dp_clip > 0:
+            # Gaussian-mechanism approximation for a clipped per-client update.
+            dp_sigma = dp_clip * math.sqrt(2.0 * math.log(1.25 / dp_delta)) / dp_epsilon
+        if dp_clip > 0:
+            for c in range(clients):
+                flat = torch.cat([client_states[c][k].reshape(-1) for k in client_states[c]])
+                norm = flat.norm()
+                if norm > dp_clip:
+                    scale = dp_clip / norm
+                    for k in client_states[c]:
+                        client_states[c][k] = client_states[c][k] * scale
         if dp_sigma > 0:
             for c in range(clients):
                 for k in client_states[c]:
@@ -350,23 +364,42 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
                 for k in client_states[c]:
                     client_states[c][k] = client_states[c][k] + masks[c][k]
 
+        wan_latency = float(cfg.get("wan_latency_ms", 0.0)) / 1000.0
+        wan_bw = float(cfg.get("wan_bandwidth_mbps", 0.0))
+        wan_loss = float(cfg.get("wan_loss", 0.0))
+        active = list(range(clients))
+        if wan_loss > 0:
+            active = [c for c in range(clients) if torch.rand(()) >= wan_loss]
+            if not active:
+                active = [int(torch.randint(0, clients, (1,)).item())]
+        if wan_latency > 0 or wan_bw > 0:
+            bytes_total = sum(
+                client_states[c][k].numel() * client_states[c][k].element_size()
+                for c in active for k in client_states[c]
+            )
+            delay = wan_latency + (bytes_total * 8.0 / (wan_bw * 1e6) if wan_bw > 0 else 0.0)
+            if delay > 0:
+                time.sleep(delay)
+
         selected_idx: list[int] = []
         if effective_agg == "multi-krum":
-            selected_idx = multi_krum_select(client_states, f=byz_f)
-            weights = [1.0 / len(selected_idx) if i in selected_idx else 0.0 for i in range(clients)]
+            selected_idx = multi_krum_select([client_states[c] for c in active], f=min(byz_f, len(active) - 1))
+            weights = [1.0 / len(selected_idx) if c in selected_idx else 0.0 for c in active]
         elif effective_agg == "fednova":
-            weights = [len(cw) / len(train_w) for cw in client_windows]
+            weights = [len(client_windows[c]) / len(train_w) for c in active]
         else:
-            weights = [1.0 / clients] * clients
-        avg = average_states(client_states, weights)
+            weights = [1.0 / len(active)] * len(active)
+        avg = average_states([client_states[c] for c in active], weights)
         global_model.load_state_dict(avg)
         val = base.evaluate(global_model, val_w, int(cfg["batch_size"]), device, bytes_dev)
-        drift = sum(state_distance(global_before, s) for s in client_states) / max(1, len(client_states))
+        drift = sum(state_distance(global_before, client_states[c]) for c in active) / max(1, len(active))
         drift_values.append(drift)
         round_metrics.append({
             "round": r + 1, "val": val, "clients": client_losses,
             "client_drift_norm": drift, "aggregation": effective_agg,
             "multi_krum_selected": selected_idx,
+            "wan_active_clients": active,
+            "wan_delay_seconds": round(delay, 6) if (wan_latency > 0 or wan_bw > 0) else 0.0,
         })
         print(
             f"  seed={seed} {algo_name} {attack} round {r+1}/{rounds} "
@@ -381,6 +414,9 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
     return {
         "config": {
             **cfg,
+            "dp_sigma_effective": dp_sigma,
+            "dp_clip": dp_clip,
+            "dp_epsilon": dp_epsilon,
             "algorithm_requested": algo_name,
             "mu": mu,
             "effective_aggregation": effective_agg,
@@ -388,6 +424,8 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
             "byzantine_clients": byz_f,
             "sybil_clients": sybil_n,
         },
+        "wan_active_clients": active,
+        "wan_delay_seconds": round(delay, 6) if (wan_latency > 0 or wan_bw > 0) else 0.0,
         "centralized": {"val": central_val, "wall_seconds": round(central_time, 3)},
         "fedavg": {
             "val": fed_val,
