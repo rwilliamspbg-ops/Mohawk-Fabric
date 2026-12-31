@@ -119,6 +119,13 @@ def secure_agg_masks(client_states: list[dict[str, torch.Tensor]], seed: int, r:
                 )
                 masks[c][k] = masks[c][k] + m
                 masks[d][k] = masks[d][k] - m
+    if clients % 2 == 1:
+        last = clients - 1
+        for k in client_states[0]:
+            acc = torch.zeros_like(client_states[0][k])
+            for c in range(last):
+                acc = acc + masks[c][k]
+            masks[last][k] = -acc
     return masks
 
 
