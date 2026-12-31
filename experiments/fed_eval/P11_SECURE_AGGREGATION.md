@@ -182,12 +182,11 @@ Interpretation:
 ### Reproduction metadata for the benchmark
 
 * Seeds: 42, 43, 44.
-* Git: `2063206a35d513b517b7dcef096c7da10f0b3a1b` on branch
-  `experiment/fed-eval-secure-dp-sybil`; working tree **dirty** at benchmark
-  time (Phase 1 changes uncommitted: `fed_eval.py`, `secagg_native.py`,
-  `bench_secagg_modes.py`, tests/fixture, workflow, Makefile).
+* Git: `71cd7e6df135a3f6c546851fa78d55c324334639` on branch
+  `experiment/fed-eval-secure-dp-sybil`; working tree clean at benchmark
+  time.
 * Hardware: Windows 11, AMD64 Family 26 Model 96 (Ryzen AI 7 350 class),
-  16 logical CPUs, torch 2.14.1+cpu, CPU-only, no CUDA, Python 3.14.8,
+  16 logical CPUs, torch 2.14.1+cpu, CPU-only, no CUDA, Python 3.12.0,
   `threads=1`.
 * Artifact: `experiments/fed_eval/results_p1_secagg/benchmark.json`.
 * Regenerate: `python experiments/fed_eval/bench_secagg_modes.py`
