@@ -1,6 +1,39 @@
 # P8/P9: baseline/no-BFT, Sybil, DP epsilon, and WAN simulation
 
-RTX 4090 (`69084002`), full data, 10 rounds, lr=1e-3, SCAFFUND corr scale 0.003, 3 clients for baseline/DP/WAN, 5 clients for Sybil.
+RTX 4090 (`69084002`), full data, 10 rounds, lr=1e-3, SCAFFOLD corr scale 0.003, 3 clients for baseline/DP/WAN, 5 clients for Sybil.
+
+> **Phase 0 claim boundary:** see [CLAIM_BOUNDARY.md](CLAIM_BOUNDARY.md). Phase
+> 0 adds tests/CI gates only; the toy mask path is not secure aggregation and
+> the DP noise/epsilon derivation is not a formal DP guarantee.
+
+## P0 gates added in this phase
+
+Fast CPU gate (also in `.github/workflows/fed-eval-p0.yml` and `make fed-eval-fast`):
+
+```bash
+python -m pytest -q \
+  experiments/fed_eval/tests/test_secure_agg.py \
+  experiments/fed_eval/tests/test_secure_agg_same_state_exact.py \
+  experiments/fed_eval/tests/test_secure_agg_deterministic.py \
+  experiments/fed_eval/tests/test_p0_security_wiring.py
+python experiments/fed_eval/measure_secure_residual.py
+```
+
+- Same-state exact SecAgg now covers 2/3/4/5 clients (`test_secure_agg_same_state_exact.py`).
+- `test_attacks_apply_to_every_byzantine_client` verifies label-flip per-client
+  seeds and scale's per-client update transformation for f=1/2/3 (5 clients).
+- `test_no_bft_matrix_smoke` runs a 15-config runner matrix with BFT protection
+  off and asserts the aggregation wiring (non-Multi-Krum attack rows stay on
+  FedAvg/FedNova; Multi-Krum stays robust).
+- `test_secure_vs_plain_full_run_residual_bounded` + `results_p0_secure_residual/residual.json`
+  give a bounded full-run residual on a fixed tiny config (3 clients, 3 rounds,
+  `data_limit=256`, seeds 42/43/44, CPU torch 2.14.1+cpu, git `131d1aa`):
+  max final 8.07e-3, max round 1.047e-2, round-1 0, bound 2e-2. The residual
+  includes RNG-stream divergence from mask generation, so it is not bitwise.
+
+These gates do not change the P8 baseline/Sybil/DP/WAN numbers above; they add
+wiring and regression coverage. See [CLAIM_BOUNDARY.md](CLAIM_BOUNDARY.md) for
+the full boundary and reproduction metadata.
 
 ## Harness fixes
 
@@ -87,4 +120,12 @@ This is a delay/bandwidth/drop simulation; it is not a real WAN, no time-to-targ
 
 ## Claim boundary
 
-Toy/simulation only. No SMPC, formal DP, formal BFT/Sybil, or real WAN proof. The exact same-state secure aggregation test passes for 2/3/4/5 clients with exact mask cancellation and `atol=1e-6` averaging; full-run secure/plain remains non-bitwise. Next: formal DP-SGD/accountant, fake-identity/adaptive BFT with more clients, real network transport, and WAN time-to-target/throughput with real hardware.
+Toy/simulation only. No SMPC, formal DP, formal BFT/Sybil, or real WAN
+proof. The exact same-state secure aggregation test passes for 2/3/4/5 clients
+with exact mask cancellation and `atol=1e-6` averaging; full-run secure/plain
+remains non-bitwise because mask generation consumes the global RNG (see
+[CLAIM_BOUNDARY.md](CLAIM_BOUNDARY.md) for the single boundary, the Phase 0
+gates, and reproduction metadata). The toy path leaves an odd-count last client
+unmasked. Next: formal DP-SGD/accountant, fake-identity/adaptive BFT with more
+clients, real network transport, and WAN time-to-target/throughput with real
+hardware.

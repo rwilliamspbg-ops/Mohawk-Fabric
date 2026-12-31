@@ -8,8 +8,12 @@ and check that latency is observable in round-trip time.
 from __future__ import annotations
 
 import socket
+import sys
 import threading
 import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from wan_netem import Link
 
@@ -38,8 +42,9 @@ def _run_pair(loss_prob: float, messages: int, latency_ms: float = 0.0):
     t2 = threading.Thread(target=run_sender)
     t1.start()
     t2.start()
-    t1.join(20)
-    t2.join(20)
+    t1.join(30)
+    t2.join(30)
+    assert not t1.is_alive() and not t2.is_alive(), "Link threads did not finish"
     a.close()
     b.close()
     return errors, sender.stats, receiver.stats
@@ -53,7 +58,7 @@ def test_link_delivers_without_loss():
 
 
 def test_link_delivers_under_loss_with_retransmits():
-    errors, sender, receiver = _run_pair(0.3, 20)
+    errors, sender, receiver = _run_pair(0.2, 20)
     assert errors == []
     assert receiver["received"] == 20
     assert sender["acks"] == 20

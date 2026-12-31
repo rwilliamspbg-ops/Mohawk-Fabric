@@ -71,6 +71,21 @@ python experiments/fed_eval/run_fed_eval.py \
 
 For CPU smoke tests, use `--device cpu` and a tiny model/rounds; the full matrix is GPU-oriented.
 
+## P0 gates / claim boundary
+
+Phase 0 adds fast CPU gates and a bounded full-run residual; it does not add real SecAgg, DP-SGD, new aggregators, or WAN protocol changes. See [CLAIM_BOUNDARY.md](CLAIM_BOUNDARY.md) for the single claim boundary, reproduction metadata, and what is not claimed.
+
+```bash
+python -m pytest -q \
+  tests/test_secure_agg.py \
+  tests/test_secure_agg_same_state_exact.py \
+  tests/test_secure_agg_deterministic.py \
+  tests/test_p0_security_wiring.py
+python measure_secure_residual.py
+```
+
+The residual gate uses a fixed tiny config (3 clients, 3 rounds, `data_limit=256`, seeds 42/43/44) with a 2e-2 bound; measured max final 8.07e-3, max round 1.047e-2, round-1 0 on CPU torch 2.14.1+cpu. The residual includes RNG-stream divergence from mask generation, so it is not bitwise; the same-state test is the aggregation-level gate. The toy mask path pairs disjoint clients and leaves an odd-count last client unmasked.
+
 ## Claim boundaries / limitations
 
 - Toy single-process simulation; clients are in-process, not separate network participants.

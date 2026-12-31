@@ -99,6 +99,8 @@ def main() -> int:
     p.add_argument("--ffn-dim", type=int, default=768)
     p.add_argument("--dropout", type=float, default=0.0)
     p.add_argument("--val-fraction", type=float, default=0.1)
+    p.add_argument("--data-limit", type=int, default=None,
+                   help="Limit the number of training windows (smoke/CI only).")
     p.add_argument("--label-flip-frac", type=float, default=0.2)
     p.add_argument("--scale", type=float, default=5.0)
     p.add_argument("--byzantine-clients", type=int, default=1)
@@ -168,6 +170,7 @@ def main() -> int:
                     "ffn_dim": args.ffn_dim,
                     "dropout": args.dropout,
                     "val_fraction": args.val_fraction,
+                    "data_limit": args.data_limit,
                     "label_flip_frac": args.label_flip_frac,
                     "scale": args.scale,
                     "byzantine_clients": args.byzantine_clients,

@@ -5,13 +5,23 @@ FL_REAL_PYTHON ?= $(if $(wildcard .venv-fl/bin/python),.venv-fl/bin/python,$(if 
 FL_REAL_LLAMA_SRC ?= /home/ryan/.local/llama/src
 FL_LLAMA_COMMIT ?= 7f6ead1
 
-.PHONY: verify test build lint contract licenses fmt clean two-node failover authz parity phase2 fl-beta fl-beta-real fl-real-env fl-llama-build fl-real-env-check fl-beta-full helm-gateway-check
+.PHONY: verify test build lint contract licenses fmt clean two-node failover authz parity phase2 fl-beta fl-beta-real fl-real-env fl-llama-build fl-real-env-check fl-beta-full helm-gateway-check fed-eval-fast
 
 verify: lint test contract licenses helm-gateway-check
 
 test:
 	cd control-plane && $(GO) test ./...
 	$(CARGO) test --workspace
+
+# Fast CPU gates for the toy fed_eval harness (Phase 0). Requires torch+pytest;
+# does not run the full 63-run matrix or any GPU/WAN job.
+fed-eval-fast:
+	cd experiments/fed_eval && $(PY) -m pytest -q \
+		tests/test_secure_agg.py \
+		tests/test_secure_agg_same_state_exact.py \
+		tests/test_secure_agg_deterministic.py \
+		tests/test_p0_security_wiring.py
+	$(PY) measure_secure_residual.py
 
 build:
 	$(CARGO) build --workspace

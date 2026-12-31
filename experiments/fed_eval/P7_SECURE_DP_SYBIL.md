@@ -2,6 +2,38 @@
 
 RTX 4090 (`69056935`), full data, 10 rounds, α=1.0, seeds 42/43/44 unless noted.
 
+> **Phase 0 claim boundary:** see [CLAIM_BOUNDARY.md](CLAIM_BOUNDARY.md). Phase
+> 0 adds tests/CI gates only; the toy mask path is not secure aggregation and
+> the DP noise is not a formal DP guarantee.
+
+## P0 gates added in this phase
+
+Fast CPU gate (also in `.github/workflows/fed-eval-p0.yml` and `make fed-eval-fast`):
+
+```bash
+python -m pytest -q \
+  experiments/fed_eval/tests/test_secure_agg.py \
+  experiments/fed_eval/tests/test_secure_agg_same_state_exact.py \
+  experiments/fed_eval/tests/test_secure_agg_deterministic.py \
+  experiments/fed_eval/tests/test_p0_security_wiring.py
+python experiments/fed_eval/measure_secure_residual.py
+```
+
+- `test_secure_agg_same_state_exact.py` covers 2/3/4/5 clients with exact
+  (`torch.equal`) mask sums and `atol=1e-6` average equality.
+- `test_p0_security_wiring.py::test_attacks_apply_to_every_byzantine_client`
+  checks label-flip per-(round, client) seeds and scale's
+  `global + scale*(local-global)` update for f=1/2/3 with 5 clients.
+- `test_no_bft_matrix_smoke` runs a 15-config runner matrix with BFT protection
+  off and asserts non-Multi-Krum attack rows stay on FedAvg/FedNova while
+  Multi-Krum stays robust.
+- `test_secure_vs_plain_full_run_residual_bounded` plus
+  `results_p0_secure_residual/residual.json` measure the full-run residual on a
+  fixed tiny config (3 clients, 3 rounds, `data_limit=256`, seeds 42/43/44,
+  CPU torch 2.14.1+cpu, git `131d1aa`): max final 8.07e-3, max round 1.047e-2,
+  round-1 0, bound 2e-2. The residual includes RNG-stream divergence from mask
+  generation, so it is not bitwise; the same-state test is the aggregation gate.
+
 ## Harness fix
 
 `run_fed_eval.py` now exposes:
@@ -65,4 +97,12 @@ At f=1, Multi-Krum helps scale and adaptive label; at f=2/3 with only 2 honest c
 
 ## Claim boundary
 
-Toy/simulation only. No secure multiparty computation proof, formal DP guarantee, or BFT/Sybil security proof. Secure aggregation is pairwise-masked FedAvg; Sybil is multiple Byzantine clients; adaptive attack is a fixed label/scale alternation. Next: deterministic secure-agg test, fake-identity Sybil, formal DP accounting, larger client/f grids.
+Toy/simulation only. No secure multiparty computation proof, formal DP guarantee,
+or BFT/Sybil security proof. Secure aggregation is pairwise-masked FedAvg;
+Sybil is multiple Byzantine clients; adaptive attack is a fixed label/scale
+alternation. The toy path pairs disjoint clients and leaves an odd-count last
+client unmasked; the full-run secure-vs-plain residual includes RNG-stream
+divergence from mask generation. See [CLAIM_BOUNDARY.md](CLAIM_BOUNDARY.md) for
+the single boundary, the new gates, and reproduction metadata. Next:
+deterministic secure-agg test, fake-identity Sybil, formal DP accounting, larger
+client/f grids.

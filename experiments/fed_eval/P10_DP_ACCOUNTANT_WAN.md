@@ -1,5 +1,10 @@
 # P10: formal DP accountant and real TCP WAN harness
 
+> **Phase 0 claim boundary:** see [CLAIM_BOUNDARY.md](CLAIM_BOUNDARY.md). The
+> harness's Gaussian update noise is not formal DP; the accountant below is a
+> separate full-batch mechanism and does not cover the harness's per-parameter
+> update noise.
+
 ## Formal DP accounting
 
 `experiments/fed_eval/dp_sgd_accountant.py` runs a **full-batch, clipped-sum DP-SGD** on a tiny linear model: per-example gradients are clipped to `C=1`, summed, Gaussian-noised, and applied. The RDP accountant computes epsilon from the Gaussian mechanism:
@@ -48,4 +53,13 @@ For the Vast onstart path, `cross_wan_onstart.py` now imports `wan_netem.py`; fe
 
 ## Claim boundary
 
-Toy DP-SGD linear model and toy TCP FL; no product DP, no formal SMPC/BFT. A real cross-host Vast WAN path exists, and the harness now supports application-level latency/loss with retransmission, but these are toy models, not a production network or DP/BFT claim. Next: sampled DP-SGD with a maintained accountant (e.g. RDP/PLD with Poisson sampling), and an IP-level latency/loss/bandwidth probe (e.g. netem) if TCP retransmission semantics are wanted rather than application-message loss.
+Toy DP-SGD linear model and toy TCP FL; no product DP, no formal SMPC/BFT.
+A real cross-host Vast WAN path exists, and the harness now supports
+application-level latency/loss with retransmission, but these are toy models,
+not a production network or DP/BFT claim. The harness's per-parameter Gaussian
+noise/epsilon derivation is not the accountant above and is not a formal DP
+guarantee; see [CLAIM_BOUNDARY.md](CLAIM_BOUNDARY.md) for the single boundary
+and reproduction metadata. Next: sampled DP-SGD with a maintained accountant
+(e.g. RDP/PLD with Poisson sampling), and an IP-level latency/loss/bandwidth
+probe (e.g. netem) if TCP retransmission semantics are wanted rather than
+application-message loss.
