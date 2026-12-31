@@ -65,9 +65,9 @@ Key observations from this matrix:
 - `byz_attacks.py`: attack hooks/registry (`none`, `label-flip`, `scale`, `sign-flip`, `gaussian`, `alie`) and validation.
 - `run_byz_matrix.py` + `byz_matrix.json`: Phase 3 matrix runner/config (full 1,440-run/288-cell preset; smoke 48-run preset), CSV/JSONL/JSON artifacts, failure recording, exit codes.
 - `plot_byz_matrix.py`: dependency-free SVG plots (delta, honest retention, robust-vs-baseline) + `summary.md`.
-- `tests/test_byz_matrix_p3.py`: 19 fast CPU tests (attack wiring incl. Sybil, Sybil separation, aggregator correctness/robustness/extensibility, no-vacuity, 63 default dry-run/bitwise fixture, failure handling, runner outputs/plot, full grid config).
+- `tests/test_byz_matrix_p3.py`: 20 fast CPU tests (attack wiring incl. Sybil, Sybil separation, aggregator correctness/robustness/extensibility, no-vacuity, 63 default dry-run/bitwise fixture, failure handling, runner outputs/plot, full grid config).
 - `results_p3_byz/`: full matrix artifacts (runs.jsonl/runs.csv/summary.csv/results.json/matrix_meta.json/plots/summary.md).
-- `.github/workflows/fed-eval-p3.yml`: fast (19 tests + 12-config smoke/plot) and slow (dispatch/weekly full matrix) jobs; Makefile `fed-eval-p3-fast` / `fed-eval-p3` targets.
+- `.github/workflows/fed-eval-p3.yml`: fast (20 tests + 12-config smoke/plot) and slow (dispatch/weekly full matrix) jobs; Makefile `fed-eval-p3-fast` / `fed-eval-p3` targets.
 
 ## Reproduce
 
@@ -205,12 +205,12 @@ python experiments/fed_eval/run_byz_matrix.py --preset full \
 python experiments/fed_eval/plot_byz_matrix.py \
   --summary experiments/fed_eval/results_p3_byz/summary.csv \
   --outdir experiments/fed_eval/results_p3_byz/plots
-python -m pytest -q experiments/fed_eval/tests/test_byz_matrix_p3.py  # 19 fast CPU tests
+python -m pytest -q experiments/fed_eval/tests/test_byz_matrix_p3.py  # 20 fast CPU tests
 make fed-eval-p3-fast   # tests + 12-config smoke + plot
 make fed-eval-p3        # fast + full 1,440-run matrix (slow)
 ```
 
-CI: `.github/workflows/fed-eval-p3.yml` (fast: 19 tests + 12-config smoke/plot;
+CI: `.github/workflows/fed-eval-p3.yml` (fast: 20 tests + 12-config smoke/plot;
 slow: dispatch/weekly full matrix + plots). The 63-run default is unchanged:
 `run_fed_eval.py --dry-run` still yields 63 configs with F=1/S=0, aggregator
 None, DP/SecAgg none; optional `--byzantine-f`/`--sybil-identities`/`--aggregator`
