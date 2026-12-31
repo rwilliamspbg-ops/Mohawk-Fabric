@@ -28,6 +28,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import fed_eval  # noqa: E402
+import robust_aggregation  # noqa: E402
 
 TINY = {
     "seed": 42,
@@ -124,7 +125,7 @@ def _capture_run(cfg: dict) -> tuple[dict, _Capture]:
     with mock.patch.object(
         fed_eval, "train_local", capture.train(fed_eval.train_local)
     ), mock.patch.object(
-        fed_eval, "average_states", capture.average(fed_eval.average_states)
+        robust_aggregation, "_average", capture.average(robust_aggregation._average)
     ), mock.patch.object(
         fed_eval, "corrupt_labels", capture.corrupt(fed_eval.corrupt_labels)
     ):

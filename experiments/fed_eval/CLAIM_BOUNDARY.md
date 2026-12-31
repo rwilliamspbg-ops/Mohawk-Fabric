@@ -1,18 +1,25 @@
 # Claim boundary — `experiments/fed_eval` toy harness (Phase 0)
 
 This is the single claim boundary for the toy FedAvg evaluation harness. It is
-linked from `P7_SECURE_DP_SYBIL.md`, `P8_SECURITY_WAN.md`, and
-`P10_DP_ACCOUNTANT_WAN.md`.
+linked from `P7_SECURE_DP_SYBIL.md`, `P8_SECURITY_WAN.md`,
+`P10_DP_ACCOUNTANT_WAN.md`, and `P13_BYZANTINE_SYBIL.md`.
 
 Phase 0 adds tests, a CI gate, and a measured residual bound. Phase 1 adds a
 single-process native secure-aggregation **skeleton** (`--secagg-mode=native_secagg`)
 with exactness and dropout tests, plus a toy-vs-native benchmark. Phase 2 adds
 client-side DP-SGD (`--dp-mode=dp-sgd`): per-example clipping, Gaussian noise on
 the clipped sum, and an integer-order sampled-Gaussian RDP accountant with a
-non-accounting legacy update-noise mode. The 63-run matrix defaults to
-`dp-mode=none`; DP rows are explicit and labelled. Neither adds production
-secure aggregation, Byzantine/Sybil/WAN changes, or a product/deployment DP
-guarantee.
+non-accounting legacy update-noise mode. Phase 3 adds the Byzantine/Sybil
+evaluation matrix: the `fedavg`/`multi-krum`/`coordinate-median`/`trimmed-mean`
+aggregators behind an extensible registry (plus `fednova`), the
+`none`/`label-flip`/`scale`/`sign-flip`/`gaussian`/`alie` attacks, separate
+`--byzantine-f` and `--sybil-identities` (Sybil = extra cloned Byzantine IDs,
+not replaced honest clients), a matrix runner/config/CSV schema/plot script, and
+19 fast CPU tests. The 63-run matrix defaults to `dp-mode=none`, `secagg-mode=none`,
+F=1, Sybil=0, and no explicit aggregator; new Phase 3 flags are optional and do
+not mutate those defaults. None of Phases 0-3 adds production secure aggregation,
+a BFT/Sybil-resistance proof, real WAN/DP guarantees, or a product/deployment
+claim.
 
 ## What this harness is
 
@@ -36,6 +43,12 @@ fixed data; they are not product, deployment, convergence, or robustness claims.
 | Phase 2 dp-sgd mechanism: per-example L2 clipping, Gaussian noise `sigma*C` on the clipped sum, Poisson sampling, integer-order RDP epsilon/delta; per-client and worst-case values consistent with the accountant | `tests/test_dp_sgd_phase2.py` (16 tests: 14 fast, 2 slow), `bench_dp_modes.py` -> `results_p2_dp_sgd/mode_matrix.json` + `epsilon_table.csv` | Toy single-process, tiny fixed configs. Mechanism-level integer-order RDP under Poisson sampling, FedAvg-only, attack=none, dropout=0, no BFT, reported steps. Not a product/deployment/participation guarantee; excludes SecAgg quantization/dropout/malicious clients; no PLD/fractional-alpha. |
 | Phase 2 update-noise regression: legacy non-accounting Gaussian update noise; epsilon None, accountant `none`, per-example clipping false; `--dp-epsilon` is a single-mechanism sigma heuristic | same fast tests; `P10_DP_ACCOUNTANT_WAN.md` for the separate full-batch accountant | Non-accounting only; not formal DP, not composed over rounds/steps, no epsilon guarantee. |
 | Phase 2 matrix default: `dp-mode=none` preserves the 63-run baseline; DP rows are labelled and the CSV gains `dp_mode`/`dp_epsilon_mean`/`dp_sigma_mean` only when a DP row is present | matrix runner tests (default none vs dp-sgd vs BFT failure), `results_p2_dp_sgd` | The all-none 63-run artifacts/schema are unchanged; DP runs are separate and not part of the 63 baseline. |
+
+|| Phase 3 attacks apply to **every** Byzantine client, including Sybil clones | `tests/test_byz_matrix_p3.py::test_state_attacks_apply_to_every_byzantine_client_including_sybil` (scale/sign/gaussian/ALIE) and `::test_label_flip_applies_to_every_byzantine_client_including_sybil`; n=6 nominal, F=2, S=2 → 8 participants, Byzantine 0/1/6/7, honest 2/3/4/5, 2 rounds | fast tests | Harness wiring: exact scale/sign transforms, gaussian per-key sigma, ALIE coherent direction, label-flip exact per-(round, client) seed. No robustness guarantee. |
+|| Phase 3 Sybil identities are extra cloned Byzantine participants, not replaced honest clients | `::test_sybil_identities_are_extra_not_replacing_honest` (n=5,F=1,S=2 → 7 participants, Byzantine 0/5/6, honest 1-4, roles) and `::test_sybil_zero_vs_two_preserves_nominal_honest_count` (S=0 → 5/1/4; S=2 → 7/3/4, same nominal F/honest) | fast tests | Sybil shards are clones of client 0 appended after nominal 0..4. Not a Sybil-resistance/identity-verification proof. |
+|| Phase 3 aggregator correctness/robustness sanity: FedAvg equal/weighted, FedNova requires weights, Multi-Krum selects n-f and averages the retained set (legacy score-order metadata), coordinate median, trimmed mean; synthetic n=20/f=6 robust rules beat FedAvg under scale/sign/gaussian/ALIE | `::test_aggregator_correctness`, `::test_aggregator_robustness_sanity`, `::test_no_vacuous_aggregators_under_strong_attack`, `::test_no_vacuous_attacks_on_baseline` | fast tests | Toy synthetic sanity; CM/TM require f<n/2 or n>=2f+1, Krum f<n; not a proof/robustness guarantee; unsupported combinations fail/record, no silent FedAvg fallback. |
+|| Phase 3 63-run default preserved: 63 configs, F=1/S=0, aggregator None, DP/SecAgg none; new flags optional; default path matches the pre-Phase-3 fixture bitwise (val/delta/round metrics incl. Multi-Krum score-order metadata) | `::test_63_runner_default_grid_dry_run`, `::test_63_runner_new_flags_and_separation`, `::test_default_path_matches_pre_phase3_fixture` | fast tests | The fixture is a tiny 2-round config, not the full 63; the full 63 artifact/schema is unchanged. New flags do not mutate defaults. |
+|| Phase 3 matrix runner records per-run failures and exits 2, keeps valid cells, and writes `runs.jsonl`/`runs.csv`/`summary.csv`/`results.json`/`matrix_meta.json` with seeds/git/dirty/hardware/config; full preset is 1,440 runs/288 cells with 5 seeds | `::test_matrix_runner_records_failure_and_exits_two`, `::test_matrix_runner_smoke_outputs_and_plot`, `::test_full_preset_grid_config` | fast tests + `results_p3_byz/` | Toy single-process simulation; not a BFT/Sybil proof or deployment. |
 
 ## Not claimed — do not cite these as proven
 
@@ -66,10 +79,18 @@ fixed data; they are not product, deployment, convergence, or robustness claims.
   product/deployment/participation-privacy guarantee. `dp_sgd_accountant.py`
   is a separate full-batch, clipped-sum RDP calculation for a different
   mechanism, not the harness's per-example path.
-- **BFT / Sybil.** Multi-Krum is synchronous weight-space Krum with f=1 in this
-  harness; it is not a full BFT proof or accountability mechanism. Sybil is
-  represented by duplicate shards counted as Byzantine clients; there is no Sybil
-  resistance proof or identity verification.
+- **BFT / Sybil / robustness.** Multi-Krum, Coordinate Median, and Trimmed Mean
+  are synchronous weight-space toy rules on in-process states. Multi-Krum
+  requires f < n (the harness uses min(f, n-1)); Coordinate Median/Trimmed Mean
+  require f < n/2 / n >= 2f+1 respectively. They are not a BFT proof, do not
+  handle updates within the honest radius, and give no robustness/convergence
+  guarantee. The five poisoning attacks (`label-flip`/`scale`/`sign-flip`/
+  `gaussian`/`alie`) are toy rules; ALIE is adaptive within a round using honest
+  updates but is not an adversary-model/proof. Sybil identities are extra cloned
+  Byzantine IDs appended after the nominal clients (counted in the Byzantine set,
+  not honest); there is no identity verification, Sybil-resistance proof, or
+  guarantee against sybil-tolerant collusion. The matrix is a simulation, not a
+  production deployment or real WAN/DP claim.
 - **Real WAN.** The default WAN layer is an in-process delay/loss simulation.
   `wan_fl.py` is a real TCP loopback, and `cross_wan_onstart.py` has a real
   cross-host run, but neither is a production network claim. `--loss-prob` is
@@ -122,7 +143,10 @@ python -m pytest -q experiments/fed_eval/tests/test_p0_invariants.py
 
 CI: `.github/workflows/fed-eval-p0.yml` (ubuntu-latest, Python 3.12, CPU torch,
 installs torch/pytest, runs the fast gate, regenerates and uploads the residual
-artifact). `make fed-eval-fast` is the local equivalent.
+artifact). `make fed-eval-fast` is the local equivalent. Phase 3 CI:
+`.github/workflows/fed-eval-p3.yml` fast job (19 tests + 12-config smoke/plot)
+and a dispatch/weekly slow job (full 1,440-run matrix + plots);
+`make fed-eval-p3-fast` / `make fed-eval-p3` are the local equivalents.
 
 ## Reproduction metadata for the residual artifact
 
@@ -152,6 +176,28 @@ artifact). `make fed-eval-fast` is the local equivalent.
   clip 1.0 and the per-row sigma/solved sigma.
 - Status: toy single-process simulation; not a product/deployment claim.
 
+
+## Phase 3 matrix artifact metadata
+
+- Preset: `experiments/fed_eval/byz_matrix.json` → `full`: `n_clients` {10,20},
+  `byzantine_f` {10:[1,2,3], 20:[1,4,6]}, `sybil_identities` {0,2},
+  aggregators {fedavg, multi-krum, coordinate-median, trimmed-mean}, attacks
+  {none, label-flip, scale, sign-flip, gaussian, alie}, seeds {42,43,44,45,46};
+  1,440 runs / 288 cells. Template: method fedavg, 6 rounds, 1 central/local epoch,
+  batch 32, lr 0.01, seq_len 48, d_model 48, 1 layer, 4 heads, ffn 96,
+  data_limit 256, threads 1, device cpu, secagg none, dp none.
+- Artifact: `experiments/fed_eval/results_p3_byz/` (`runs.jsonl` full per-run
+  results/provenance, `runs.csv`, `summary.csv`, `results.json`,
+  `matrix_meta.json`, `plots/*.svg`, `summary.md`).
+- Seeds: 42-46. Git: the run-recorded SHA/dirty status is in
+  `matrix_meta.json` and every `runs.jsonl` provenance; the final code commit is
+  recorded there at generation time (do not cite a stale SHA from an earlier run).
+- Hardware: Windows 11 AMD64, torch 2.14.1+cpu, Python 3.14.8, threads=1 per
+  config, CPU-only, no CUDA.
+- Status: toy single-process simulation; full matrix 1,440/1,440 runs ok, 288
+  cells, 0 failures in the final artifact. Not a BFT/Sybil-resistance/
+  production/WAN/DP guarantee or robustness proof.
+
 ## Rule for future numbers
 
 Any new result must state seeds, git SHA (or dirty status), hardware tag, torch
@@ -162,3 +208,11 @@ guarantee, Multi-Krum as BFT, or the WAN simulation as a real network. For DP:
 mechanism-level integer-order RDP value under the stated sampling/FedAvg/
 no-dropout assumptions, not a product/deployment/participation-privacy
 guarantee.
+
+Phase 3 matrix note: the full grid is a toy single-process aggregation/robustness
+sanity matrix, not a BFT/Sybil-resistance/robustness/production/WAN/DP guarantee.
+Coordinate Median/Trimmed Mean require f<n/2 / n>=2f+1; Multi-Krum requires
+f<n; failures are recorded rather than silently fallen back to FedAvg. ALIE is
+adaptive within a round, not an adversary-model/convergence proof. Sybil
+identities are extra cloned Byzantine IDs, not identity verification or Sybil
+resistance. See `P13_BYZANTINE_SYBIL.md` and `results_p3_byz/`.

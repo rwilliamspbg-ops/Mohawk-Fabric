@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import functools
 import json
 import math
 import platform
@@ -29,12 +30,33 @@ try:  # package import
 except ImportError:  # direct script / sys.path insertion
     from dp_sgd import train_local_dp_sgd, validate_dp_sgd_config
 
+try:  # package import
+    from .robust_aggregation import (
+        Aggregator,
+        AggregationResult,
+        get_aggregator,
+        supported_aggregators,
+    )
+    from .byz_attacks import corrupt_update, corrupt_windows, validate_attack
+except ImportError:  # direct script / sys.path insertion
+    from robust_aggregation import (  # type: ignore
+        Aggregator,
+        AggregationResult,
+        get_aggregator,
+        supported_aggregators,
+    )
+    from byz_attacks import corrupt_update, corrupt_windows, validate_attack  # type: ignore
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "small_model_metrics"))
 import train_small_lm as base  # noqa: E402
 
 
 METHODS = ["fedavg", "fedprox:0.01", "fedprox:0.1", "fedprox:1.0", "scaffold", "fednova", "multi-krum"]
-ATTACKS = ["none", "label-flip", "scale"]
+# Phase 3 attacks.  The 63-run matrix runner keeps its own legacy 3-attack
+# default so that baseline is not mutated.
+ATTACKS = ["none", "label-flip", "scale", "sign-flip", "gaussian", "alie"]
+ATTACKS_LEGACY = ["none", "label-flip", "scale"]
+ROBUST_AGGREGATORS = {"multi-krum", "coordinate-median", "trimmed-mean"}
 
 
 def parse_method(name: str) -> tuple[str, float]:
@@ -167,7 +189,8 @@ def _native_q_bounds(plan: Any, n_clients: int) -> tuple[float, int]:
     return q_scale, max(1, q_max)
 
 
-def _git_info() -> dict[str, Any]:
+@functools.lru_cache(maxsize=1)
+def _git_info_cached() -> dict[str, Any]:
     root = Path(__file__).resolve().parents[2]
     try:
         sha = subprocess.check_output(
@@ -181,6 +204,12 @@ def _git_info() -> dict[str, Any]:
     except Exception:
         return {"git_sha": "unknown", "git_dirty": None}
     return {"git_sha": sha, "git_dirty": dirty}
+
+
+def _git_info() -> dict[str, Any]:
+    # Cache per process: a matrix run must not shell out to git once per config,
+    # and the working tree does not change during a single runner process.
+    return _git_info_cached()
 
 
 def _provenance(cfg: dict[str, Any]) -> dict[str, Any]:
@@ -354,7 +383,98 @@ def train_local(
     return last_loss, total_updates
 
 
-def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
+def _resolve_aggregator(
+    cfg: dict[str, Any],
+    algo_name: str,
+    attack: str,
+    bft_requested: bool,
+) -> str:
+    """Resolve the aggregation rule.
+
+    Explicit ``aggregator`` wins (the Phase 3 matrix path).  Otherwise the
+    legacy behavior is preserved exactly: ``multi-krum`` method, or any attack
+    with BFT protection requested, selects Multi-Krum; FedNova keeps its
+    data-size weights; everything else is FedAvg.
+    """
+    explicit = cfg.get("aggregator")
+    if explicit is not None and str(explicit).strip() != "":
+        agg = str(explicit).strip().lower()
+        get_aggregator(agg)  # fail fast with the supported-name list
+        if algo_name == "multi-krum" and agg != "multi-krum":
+            raise ValueError(
+                "method=multi-krum implies aggregator=multi-krum; "
+                f"got aggregator={agg!r}. Use method=fedavg with an explicit "
+                "robust aggregator instead."
+            )
+        return agg
+    if algo_name == "multi-krum":
+        return "multi-krum"
+    if attack != "none" and bft_requested:
+        return "multi-krum"
+    if algo_name == "fednova":
+        return "fednova"
+    return "fedavg"
+
+
+def _resolve_byz(
+    cfg: dict[str, Any],
+) -> tuple[int, int, int, int, list[int], list[int], list[str]]:
+    """Resolve (n_nominal, byzantine_f, sybil_identities, n_participants,
+    byzantine_indices, honest_indices, roles).
+
+    Sybil identities are **extra** participants: they are cloned client IDs
+    appended after the nominal clients and are always Byzantine/colluding.
+    They are not substituted for honest clients and are not silently counted
+    as the nominal f.  The nominal Byzantine set is ``0 .. byzantine_f-1``;
+    the honest set is ``byzantine_f .. n_nominal-1``.
+    """
+    n_nominal = int(cfg["clients"])
+    byz_f_raw = cfg.get("byzantine_f")
+    if byz_f_raw is None:
+        byz_f_raw = cfg.get("byzantine_clients", 1)
+    sybil_raw = cfg.get("sybil_identities")
+    if sybil_raw is None:
+        sybil_raw = cfg.get("sybil_clients", 0)
+    byz_f = int(byz_f_raw)
+    sybil_n = int(sybil_raw)
+    if byz_f < 0:
+        raise ValueError(f"byzantine_f must be non-negative, got {byz_f}")
+    if sybil_n < 0:
+        raise ValueError(f"sybil_identities must be non-negative, got {sybil_n}")
+    if byz_f >= n_nominal:
+        raise ValueError(
+            "byzantine_f must be smaller than n_clients "
+            f"(got byzantine_f={byz_f}, n_clients={n_nominal})"
+        )
+    n_participants = n_nominal + sybil_n
+    byz_indices = list(range(byz_f)) + list(range(n_nominal, n_participants))
+    honest_indices = list(range(byz_f, n_nominal))
+    roles = (
+        ["byzantine"] * byz_f
+        + ["honest"] * (n_nominal - byz_f)
+        + ["sybil"] * sybil_n
+    )
+    return n_nominal, byz_f, sybil_n, n_participants, byz_indices, honest_indices, roles
+
+
+def _partition_with_sybil(
+    train_w: torch.Tensor,
+    n_nominal: int,
+    sybil_n: int,
+    alpha: float,
+    seed: int,
+    equal: bool,
+) -> list[torch.Tensor]:
+    """Nominal shards plus extra cloned client IDs (Sybil) at the end."""
+    chunks = partition_clients(train_w, n_nominal, alpha, seed, equal=equal)
+    if sybil_n > 0:
+        # Extra colluding/cloned IDs: duplicate client 0's shard.  They are
+        # appended, so the honest shards are not replaced or dropped.
+        chunks = chunks + [chunks[0].clone() for _ in range(sybil_n)]
+    return chunks
+
+
+def run_config(cfg: dict[str, Any], verbose: bool = True) -> dict[str, Any]:
     seed = int(cfg["seed"])
     algo_name, mu = parse_method(str(cfg["method"]))
     attack = str(cfg["attack"])
@@ -365,16 +485,10 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
     bft_requested = bool(cfg.get("bft_protection", False))
     if algo_name == "multi-krum":
         bft_requested = True
-    if attack != "none" and bft_requested:
-        effective_agg = "multi-krum"
-    else:
-        effective_agg = algo_name if algo_name in {"fednova", "multi-krum"} else "fedavg"
+    # Phase 3: explicit aggregator wins; otherwise preserve the legacy rule.
+    effective_agg = _resolve_aggregator(cfg, algo_name, attack, bft_requested)
     # Multi-Krum is the BFT-protected aggregation; FedAvg under attack with
     # bft_protection=true is therefore also evaluated with Multi-Krum.
-    if algo_name == "multi-krum":
-        effective_agg = "multi-krum"
-    if attack != "none" and bft_requested and algo_name != "multi-krum":
-        effective_agg = "multi-krum"
 
     random.seed(seed)
     torch.manual_seed(seed)
@@ -394,20 +508,11 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
     if cfg.get("data_limit"):
         windows = windows[: int(cfg["data_limit"])]
     train_w, val_w = base.split_windows(windows, float(cfg["val_fraction"]), seed)
-    client_windows = partition_clients(
-        train_w, clients, alpha, seed, equal=bool(cfg.get("equal_clients", False))
+    n_nominal, byz_f, sybil_n, n_participants, byz_indices, honest_indices, client_roles = _resolve_byz(cfg)
+    byz_total = byz_f + sybil_n
+    client_windows = _partition_with_sybil(
+        train_w, n_nominal, sybil_n, alpha, seed, equal=bool(cfg.get("equal_clients", False))
     )
-    byz_f = int(cfg.get("byzantine_clients", 1))
-    sybil_n = int(cfg.get("sybil_clients", 0))
-    if sybil_n > 0:
-        if sybil_n >= clients:
-            raise ValueError("sybil_clients must be smaller than clients")
-        # Fake identities: duplicate client 0's shard on the last sybil_n slots.
-        for c in range(clients - sybil_n, clients):
-            client_windows[c] = client_windows[0]
-        byz_f = max(byz_f, sybil_n)
-    if byz_f >= clients:
-        raise ValueError("byzantine_clients must be smaller than clients")
 
     # Secure-aggregation mode is resolved once, before any DP planning/metadata,
     # so the DP/SecAgg composition claim is recorded for the actual path.
@@ -462,6 +567,13 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
     dp_meta: dict[str, Any] = {}
     dp_executed_steps = 0
     if dp_mode == "dp-sgd":
+        if sybil_n > 0:
+            raise ValueError(
+                "--dp-mode=dp-sgd does not support Sybil identities: extra cloned "
+                "clients are Byzantine/colluding and are outside the accounted "
+                "clipped-sum mechanism. Use dp-mode=none or update-noise for a "
+                "Byzantine/Sybil matrix run."
+            )
         dp_plan = validate_dp_sgd_config(
             method=algo_name,
             effective_aggregation=effective_agg,
@@ -577,7 +689,7 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
     global_model.load_state_dict(init_state)
     client_models = [
         make_model(cfg, tokenizer.vocab_size).to(device)
-        for _ in range(clients)
+        for _ in range(n_participants)
     ]
     client_opts = [
         torch.optim.AdamW(m.parameters(), lr=float(cfg["lr"]), weight_decay=float(cfg["weight_decay"]))
@@ -589,7 +701,7 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
         global_c = {k: torch.zeros_like(v) for k, v in global_model.state_dict().items()}
         client_cs = [
             {k: torch.zeros_like(v) for k, v in global_model.state_dict().items()}
-            for _ in range(clients)
+            for _ in range(n_participants)
         ]
 
     round_metrics: list[dict[str, Any]] = []
@@ -598,18 +710,27 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
     for r in range(rounds):
         round_attack = attack
         if cfg.get("adaptive_attack") and attack != "none":
+            if attack == "alie":
+                raise ValueError(
+                    "--adaptive-attack cannot be combined with the alie attack; "
+                    "use alie alone (it is already adaptive per round)."
+                )
             round_attack = "label-flip" if r % 2 == 0 else "scale"
+        validate_attack(round_attack)
         global_before = {k: v.detach().clone() for k, v in global_model.state_dict().items()}
         client_states: list[dict[str, torch.Tensor]] = []
         client_losses: list[dict[str, Any]] = []
-        for c in range(clients):
+        windows_used: list[torch.Tensor] = []
+        # Phase 1: train every client.  Label-flip is the only data-space attack.
+        for c in range(n_participants):
             client_models[c].load_state_dict(global_model.state_dict())
             windows_c = client_windows[c]
-            if round_attack == "label-flip" and c < byz_f:
+            if round_attack == "label-flip" and c in byz_indices:
                 windows_c = corrupt_labels(
                     windows_c, frac=float(cfg.get("label_flip_frac", 0.2)),
                     seed=seed * 100003 + r * 101 + c, vocab=tokenizer.vocab_size,
                 )
+            windows_used.append(windows_c)
             if dp_mode == "dp-sgd":
                 _, updates_c = train_local_dp_sgd(
                     client_models[c],
@@ -636,24 +757,31 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
                     corr_scale=float(cfg.get("scaffold_corr_scale", 0.003)),
                 )
             state_c = {k: v.detach().clone() for k, v in client_models[c].state_dict().items()}
-            if round_attack == "scale" and c < byz_f:
-                scale = float(cfg.get("scale", 5.0))
-                for k in state_c:
-                    state_c[k] = global_before[k] + scale * (state_c[k] - global_before[k])
-                client_models[c].load_state_dict(state_c)
             client_states.append(state_c)
             client_losses.append({
                 "client": c, "windows": len(windows_c),
                 "loss": None,
             })
-        # Per-client losses are reported from the local train function below;
-        # recompute the final client loss on its own shard for metrics.
-        for c, cw in enumerate(client_windows):
-            if round_attack == "label-flip" and c < byz_f:
-                cw = corrupt_labels(
-                    cw, frac=float(cfg.get("label_flip_frac", 0.2)),
-                    seed=seed * 100003 + r * 101 + c, vocab=tokenizer.vocab_size,
+        # Clean honest updates (state - global) for the adaptive ALIE direction.
+        honest_updates = [
+            {k: client_states[c][k] - global_before[k] for k in global_before}
+            for c in honest_indices
+        ]
+        # Phase 2: apply the update-space attack to every Byzantine client
+        # (nominal f plus Sybil identities).  Skip update-space attacks for
+        # attack=none (bit-identical baseline) and label-flip (already applied
+        # as data corruption in Phase 1; the trained state is clean).
+        if round_attack not in {"none", "label-flip"}:
+            for c in byz_indices:
+                update = {k: client_states[c][k] - global_before[k] for k in global_before}
+                corrupted = corrupt_update(
+                    round_attack, cfg, update, r, c, global_before, honest_updates, init_state,
                 )
+                new_state = {k: global_before[k] + corrupted[k] for k in global_before}
+                client_states[c] = new_state
+                client_models[c].load_state_dict(new_state)
+        # Phase 3: per-client losses on the used shard and the (attacked) model.
+        for c, cw in enumerate(windows_used):
             m = base.evaluate(client_models[c], cw, int(cfg["batch_size"]), device, bytes_dev)
             client_losses[c]["loss"] = m["nats_per_token"]
 
@@ -663,7 +791,7 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
         # non-accounting per-client clip + Gaussian update noise.  none is a no-op.
         if dp_mode == "update-noise":
             if dp_clip > 0:
-                for c in range(clients):
+                for c in range(n_participants):
                     flat = torch.cat([client_states[c][k].reshape(-1) for k in client_states[c]])
                     norm = flat.norm()
                     if norm > dp_clip:
@@ -671,7 +799,7 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
                         for k in client_states[c]:
                             client_states[c][k] = client_states[c][k] * scale
             if dp_sigma_effective > 0:
-                for c in range(clients):
+                for c in range(n_participants):
                     for k in client_states[c]:
                         client_states[c][k] = (
                             client_states[c][k]
@@ -681,11 +809,11 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
         if algo_name == "scaffold" and client_cs is not None:
             # Update controls once per round, after all clients train. Updating
             # inside the client loop would contaminate later clients in the round.
-            for c in range(clients):
+            for c in range(n_participants):
                 for k in client_cs[c]:
                     client_cs[c][k] += global_before[k] - client_states[c][k]
             for k in global_c:  # type: ignore[index]
-                global_c[k] = torch.stack([client_cs[i][k] for i in range(clients)]).mean(dim=0)
+                global_c[k] = torch.stack([client_cs[i][k] for i in range(n_participants)]).mean(dim=0)
 
         wan_latency = float(cfg.get("wan_latency_ms", 0.0)) / 1000.0
         wan_bw = float(cfg.get("wan_bandwidth_mbps", 0.0))
@@ -696,15 +824,15 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
             {"mode": secagg_mode} if secagg_mode != "none" else {}
         )
         delay = 0.0
-        active = list(range(clients))
+        active = list(range(n_participants))
 
         if native_mode and wan_loss > 0:
             # WAN-excluded clients never register in native mode: they are dropped
             # before any mask exists, so the aggregate is the plaintext mean over
             # the clients that complete the round.
-            active = [c for c in range(clients) if torch.rand(()) >= wan_loss]
+            active = [c for c in range(n_participants) if torch.rand(()) >= wan_loss]
             if not active:
-                active = [int(torch.randint(0, clients, (1,)).item())]
+                active = [int(torch.randint(0, n_participants, (1,)).item())]
 
         if secagg_mode != "none":
             if effective_agg != "fedavg":
@@ -728,14 +856,14 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
                         drop = {live[0]}
                     return drop
 
-                drop_before = [c for c in range(clients) if c not in set(active)]
+                drop_before = [c for c in range(n_participants) if c not in set(active)]
                 q_scale, q_max = (
-                    _native_q_bounds(dp_plan, clients)
+                    _native_q_bounds(dp_plan, n_participants)
                     if dp_mode == "dp-sgd" and dp_plan is not None
                     else (65536.0, 1 << 24)
                 )
                 result = native_secagg_aggregate(
-                    [client_states[c] for c in range(clients)],
+                    [client_states[c] for c in range(n_participants)],
                     round_id=r,
                     q_scale=q_scale,
                     q_max=q_max,
@@ -771,7 +899,7 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
                     )
                 t0 = time.perf_counter()
                 masks = secure_agg_masks(client_states, seed, r)
-                for c in range(clients):
+                for c in range(n_participants):
                     for k in client_states[c]:
                         client_states[c][k] = client_states[c][k] + masks[c][k]
                 secagg_stats.update(
@@ -794,9 +922,9 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
             # Existing ordering: toy masks are applied before WAN loss, so the
             # default toy path keeps its exact RNG stream and results.
             if wan_loss > 0:
-                active = [c for c in range(clients) if torch.rand(()) >= wan_loss]
+                active = [c for c in range(n_participants) if torch.rand(()) >= wan_loss]
                 if not active:
-                    active = [int(torch.randint(0, clients, (1,)).item())]
+                    active = [int(torch.randint(0, n_participants, (1,)).item())]
             if wan_latency > 0 or wan_bw > 0:
                 bytes_total = sum(
                     client_states[c][k].numel() * client_states[c][k].element_size()
@@ -814,18 +942,51 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
                 if delay > 0:
                     time.sleep(delay)
 
+        # Aggregation through the extensible robust-aggregation interface.
         selected_idx: list[int] = []
+        aggregation_used: list[int] = []
+        aggregation_dropped: list[int] = []
         if aggregated is not None:
             avg = aggregated
+            aggregation_used = list(active)
+            aggregation_dropped = []
         else:
+            aggregator = get_aggregator(effective_agg)
             if effective_agg == "multi-krum":
-                selected_idx = multi_krum_select([client_states[c] for c in active], f=min(byz_f, len(active) - 1))
-                weights = [1.0 / len(selected_idx) if c in selected_idx else 0.0 for c in active]
-            elif effective_agg == "fednova":
-                weights = [len(client_windows[c]) / len(train_w) for c in active]
+                krum_f = min(byz_total, len(active) - 1)
             else:
-                weights = [1.0 / len(active)] * len(active)
-            avg = average_states([client_states[c] for c in active], weights)
+                krum_f = byz_total
+            if effective_agg == "fednova":
+                total_windows = sum(len(client_windows[c]) for c in active)
+                weights = [len(client_windows[c]) / total_windows for c in active]
+                result = aggregator.aggregate(
+                    [client_states[c] for c in active], krum_f, weights=weights
+                )
+            else:
+                result = aggregator.aggregate(
+                    [client_states[c] for c in active], krum_f
+                )
+            avg = result.avg
+            positions = list(result.selected)
+            aggregation_used = [active[i] for i in positions]
+            aggregation_dropped = [active[i] for i in result.dropped]
+            if effective_agg == "multi-krum":
+                # The average used the sorted selected (legacy summation order);
+                # record the legacy score order for the multi_krum_selected field.
+                selected_idx = list(
+                    getattr(result, "selected_score_order", result.selected)
+                )
+        # Retention accounting: honest vs Byzantine/Sybil, active vs used.
+        active_set = set(active)
+        used_set = set(aggregation_used)
+        honest_active = sum(1 for c in honest_indices if c in active_set)
+        honest_used = sum(1 for c in honest_indices if c in used_set)
+        byz_active = sum(1 for c in byz_indices if c in active_set)
+        byz_used = sum(1 for c in byz_indices if c in used_set)
+        honest_participation = honest_active / max(1, len(honest_indices))
+        honest_aggregation_retention = (
+            honest_used / honest_active if honest_active else 0.0
+        )
         global_model.load_state_dict(avg)
         val = base.evaluate(global_model, val_w, int(cfg["batch_size"]), device, bytes_dev)
         drift = sum(state_distance(global_before, client_states[c]) for c in active) / max(1, len(active))
@@ -833,8 +994,24 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
         round_metrics.append({
             "round": r + 1, "val": val, "clients": client_losses,
             "client_drift_norm": drift, "aggregation": effective_agg,
+            "aggregation_selected": aggregation_used,
+            "aggregation_dropped": aggregation_dropped,
             "multi_krum_selected": selected_idx,
+            "clients_total": n_participants,
+            "clients_nominal": n_nominal,
+            "byzantine_f": byz_f,
+            "sybil_identities": sybil_n,
+            "byzantine_total": byz_total,
+            "honest_clients": len(honest_indices),
+            "client_roles": list(client_roles),
             "wan_active_clients": active,
+            "honest_active": honest_active,
+            "honest_used": honest_used,
+            "byz_active": byz_active,
+            "byz_used": byz_used,
+            "honest_participation": round(honest_participation, 6),
+            "honest_aggregation_retention": round(honest_aggregation_retention, 6),
+            "byz_included": byz_used,
             "wan_delay_seconds": round(delay, 6) if (wan_latency > 0 or wan_bw > 0) else 0.0,
             "secagg": secagg_stats,
             "secagg_bytes_total": int(
@@ -843,11 +1020,13 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
                 + sum(v.numel() for v in client_states[0].values()) * 4
             ),
         })
-        print(
-            f"  seed={seed} {algo_name} {attack} round {r+1}/{rounds} "
-            f"val={val['nats_per_token']:.6f} drift={drift:.4g}",
-            flush=True,
-        )
+
+        if verbose:
+            print(
+                f"  seed={seed} {algo_name} {attack} round {r+1}/{rounds} "
+                f"val={val['nats_per_token']:.6f} drift={drift:.4g}",
+                flush=True,
+            )
 
     fed_val = base.evaluate(global_model, val_w, int(cfg["batch_size"]), device, bytes_dev)
     elapsed = time.time() - t0
@@ -855,7 +1034,10 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
     if secagg_stats.get("mode") == "native_secagg":
         comm_mb = sum(int(m.get("secagg_bytes_total", 0)) for m in round_metrics) / 1e6
     else:
-        comm_mb = params * 4 * (clients + 1) * rounds / 1e6
+        comm_mb = params * 4 * (n_participants + 1) * rounds / 1e6
+    honest_parts = [float(m["honest_participation"]) for m in round_metrics]
+    retention_parts = [float(m["honest_aggregation_retention"]) for m in round_metrics]
+    byz_included_parts = [int(m["byz_included"]) for m in round_metrics]
     if dp_plan is not None:
         dp_meta["executed_optimizer_steps"] = int(dp_executed_steps)
         dp_meta["empty_steps"] = int(
@@ -879,12 +1061,40 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
                 "algorithm_requested": algo_name,
                 "mu": mu,
                 "effective_aggregation": effective_agg,
+                "aggregator": effective_agg,
                 "bft_protection": bool(bft_requested),
+                "n_clients": n_nominal,
+                "n_participants": n_participants,
+                "byzantine_f": byz_f,
+                "sybil_identities": sybil_n,
+                "byzantine_total": byz_total,
+                "honest_clients": len(honest_indices),
+                "client_roles": list(client_roles),
                 "byzantine_clients": byz_f,
                 "sybil_clients": sybil_n,
+                "gaussian_sigma": float(cfg.get("gaussian_sigma", 0.01)),
+                "alie_scale": float(cfg.get("alie_scale", 1.0)),
+                "alie_target": str(cfg.get("alie_target", "global")),
                 "secagg_mode": secagg_mode,
                 "secagg_dropout_rate": float(cfg.get("secagg_dropout_rate", 0.0)),
                 "secagg_max_attempts": int(cfg.get("secagg_max_attempts", 5)),
+            },
+            "byz_summary": {
+                "n_clients": n_nominal,
+                "n_participants": n_participants,
+                "byzantine_f": byz_f,
+                "sybil_identities": sybil_n,
+                "byzantine_total": byz_total,
+                "honest_clients": len(honest_indices),
+                "client_roles": list(client_roles),
+                "honest_participation_mean": round(sum(honest_parts) / max(1, len(honest_parts)), 6),
+                "honest_participation_min": round(min(honest_parts), 6) if honest_parts else 0.0,
+                "honest_aggregation_retention_mean": round(
+                    sum(retention_parts) / max(1, len(retention_parts)), 6
+                ),
+                "honest_aggregation_retention_min": round(min(retention_parts), 6) if retention_parts else 0.0,
+                "byz_included_mean": round(sum(byz_included_parts) / max(1, len(byz_included_parts)), 6),
+                "byz_included_max": max(byz_included_parts) if byz_included_parts else 0,
             },
             "wan_active_clients": active,
             "wan_delay_seconds": round(delay, 6) if (wan_latency > 0 or wan_bw > 0) else 0.0,
@@ -921,7 +1131,12 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
                     )
                 ),
                 "SCAFFOLD is a control-variate approximation; FedNova uses data-size weights.",
-                "Multi-Krum is synchronous weight-space Krum with f=1; not a full BFT proof.",
+                "Multi-Krum/coordinate-median/trimmed-mean are synchronous toy weight-space rules; "
+                "not a full BFT proof, and none provides Sybil resistance or a robustness guarantee.",
+                "Sybil identities are extra cloned Byzantine participants appended after the nominal "
+                "clients; they are not honest clients and are not a Sybil-resistance proof.",
+                "Attacks (label-flip/scale/sign-flip/gaussian/alie) are toy poisoning rules; "
+                "alie is adaptive within a round from honest updates but is not an adversary-model proof.",
                 "Native secure aggregation is a single-process protocol skeleton: "
                 "abort-and-retry dropout, no malicious-client defense, no DP by itself.",
             ],
@@ -958,7 +1173,32 @@ def main() -> int:
                    help="Use equal client shards instead of Dirichlet counts.")
     p.add_argument("--label-flip-frac", type=float, default=0.2)
     p.add_argument("--scale", type=float, default=5.0)
-    p.add_argument("--byzantine-clients", type=int, default=1)
+    p.add_argument("--gaussian-sigma", type=float, default=0.01,
+                   help="Gaussian attack: per-element noise std relative to the "
+                        "Byzantine update's RMS (must be > 0 for --attack=gaussian).")
+    p.add_argument("--alie-scale", type=float, default=1.0,
+                   help="ALIE-style attack scale (multiples of the honest-update "
+                        "std along the adaptive direction).")
+    p.add_argument("--alie-target", choices=["global", "initial"], default="global",
+                   help="ALIE target: global pulls away from the current honest "
+                        "median (default); initial pulls toward the initialization.")
+    p.add_argument("--byzantine-f", type=int, default=None,
+                   help="Number of Byzantine clients among the nominal n clients "
+                        "(indices 0..f-1). Supersedes --byzantine-clients when set.")
+    p.add_argument("--sybil-identities", type=int, default=None,
+                   help="Extra cloned/colluding client IDs appended after the "
+                        "nominal clients; they are Byzantine and included in the "
+                        "Byzantine set. Supersedes --sybil-clients when set.")
+    p.add_argument("--byzantine-clients", type=int, default=1,
+                   help="Deprecated alias for --byzantine-f (default 1).")
+    p.add_argument("--sybil-clients", type=int, default=0,
+                   help="Deprecated alias for --sybil-identities (default 0). "
+                        "Sybil identities are extra Byzantine participants, not "
+                        "honest clients.")
+    p.add_argument("--aggregator", choices=supported_aggregators(), default=None,
+                   help="Aggregation rule: fedavg (baseline/no-BFT), fednova, "
+                        "multi-krum, coordinate-median, trimmed-mean. "
+                        "Default: legacy method/BFT switch behavior.")
     p.add_argument("--bft-protection", action="store_true")
     p.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     p.add_argument("--threads", type=int, default=1)

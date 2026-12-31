@@ -5,7 +5,7 @@ FL_REAL_PYTHON ?= $(if $(wildcard .venv-fl/bin/python),.venv-fl/bin/python,$(if 
 FL_REAL_LLAMA_SRC ?= /home/ryan/.local/llama/src
 FL_LLAMA_COMMIT ?= 7f6ead1
 
-.PHONY: verify test build lint contract licenses fmt clean two-node failover authz parity phase2 fl-beta fl-beta-real fl-real-env fl-llama-build fl-real-env-check fl-beta-full helm-gateway-check fed-eval-fast fed-eval-dp-fast fed-eval-p2
+.PHONY: verify test build lint contract licenses fmt clean two-node failover authz parity phase2 fl-beta fl-beta-real fl-real-env fl-llama-build fl-real-env-check fl-beta-full helm-gateway-check fed-eval-fast fed-eval-dp-fast fed-eval-p2 fed-eval-p3-fast fed-eval-p3
 
 verify: lint test contract licenses helm-gateway-check
 
@@ -37,6 +37,19 @@ fed-eval-p1: fed-eval-fast
 fed-eval-p2: fed-eval-fast
 	cd experiments/fed_eval && $(PY) -m pytest -q tests/test_dp_sgd_phase2.py -m slow
 	cd experiments/fed_eval && $(PY) bench_dp_modes.py --outdir results_p2_dp_sgd
+
+# Phase 3 fast: Byzantine/Sybil unit tests + a 12-config runner smoke + plot.
+# Does not run the full 1,440-run matrix.
+fed-eval-p3-fast:
+	cd experiments/fed_eval && $(PY) -m pytest -q tests/test_byz_matrix_p3.py
+	cd experiments/fed_eval && $(PY) run_byz_matrix.py --preset smoke --max-configs 12 --outdir /tmp/fed_eval_p3_smoke --parallel 4 --quiet
+	cd experiments/fed_eval && $(PY) plot_byz_matrix.py --summary /tmp/fed_eval_p3_smoke/summary.csv --outdir /tmp/fed_eval_p3_smoke/plots
+
+# Phase 3 slow/full: 1,440-run matrix (2 n x 3 f x 2 Sybil x 4 aggregators x 6 attacks x 5 seeds),
+# then plots. Local CPU ~6 min with 12 workers; CI slow job uses 4. Not part of the fast gate.
+fed-eval-p3: fed-eval-p3-fast
+	cd experiments/fed_eval && $(PY) run_byz_matrix.py --preset full --outdir results_p3_byz --parallel 12
+	cd experiments/fed_eval && $(PY) plot_byz_matrix.py --summary results_p3_byz/summary.csv --outdir results_p3_byz/plots
 
 build:
 	$(CARGO) build --workspace

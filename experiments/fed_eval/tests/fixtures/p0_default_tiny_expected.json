@@ -1,0 +1,156 @@
+{
+  "note": "Golden output from the pre-Phase-3 code (git acffbc6, before robust aggregators/Sybil separation) for a tiny default-path config. The new code must match these legacy fields bitwise when run with --byzantine-clients 1 --sybil-clients 0 and no --aggregator.",
+  "config": {
+    "seed": 42,
+    "method": "fedavg",
+    "attack": "label-flip",
+    "alpha": 1.0,
+    "rounds": 2,
+    "central_epochs": 1,
+    "clients": 5,
+    "local_epochs": 1,
+    "batch_size": 16,
+    "lr": 0.01,
+    "weight_decay": 0.0,
+    "seq_len": 32,
+    "d_model": 32,
+    "n_layers": 1,
+    "n_heads": 2,
+    "ffn_dim": 64,
+    "dropout": 0.0,
+    "val_fraction": 0.1,
+    "data_limit": 256,
+    "equal_clients": false,
+    "label_flip_frac": 0.2,
+    "scale": 5.0,
+    "byzantine_clients": 1,
+    "bft_protection": true,
+    "device": "cpu",
+    "threads": 1,
+    "secagg_mode": "none",
+    "secagg_dropout_rate": 0.0,
+    "secagg_max_attempts": 5,
+    "dp_mode": "none",
+    "dp_noise_multiplier": 0.0,
+    "dp_sigma": 0.0,
+    "dp_clip": 0.0,
+    "dp_epsilon": 0.0,
+    "dp_delta": 1e-05,
+    "dp_batch_size": null,
+    "dp_sample_rate": null,
+    "dp_grad_chunk_size": 8,
+    "dp_max_order": 256,
+    "dp_sigma_effective": 0.0,
+    "dp_epsilon_effective": null,
+    "algorithm_requested": "fedavg",
+    "mu": 0.0,
+    "effective_aggregation": "multi-krum",
+    "sybil_clients": 0
+  },
+  "fedavg_val": 3.2113955387702355,
+  "delta": 0.019528,
+  "round_metrics": [
+    {
+      "val": {
+        "nats_per_token": 3.4932941656846266,
+        "bits_per_byte": 5.03975816919956,
+        "perplexity": 32.89412813440394,
+        "tokens": 832,
+        "bytes": 832
+      },
+      "client_drift_norm": 2.376590871810913,
+      "aggregation": "multi-krum",
+      "multi_krum_selected": [
+        1,
+        4,
+        3,
+        2
+      ],
+      "wan_active_clients": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "clients": [
+        {
+          "client": 0,
+          "windows": 46,
+          "loss": 3.7103278325951616
+        },
+        {
+          "client": 1,
+          "windows": 46,
+          "loss": 3.4789619549461035
+        },
+        {
+          "client": 2,
+          "windows": 46,
+          "loss": 3.518191845520683
+        },
+        {
+          "client": 3,
+          "windows": 46,
+          "loss": 3.4682773196178935
+        },
+        {
+          "client": 4,
+          "windows": 46,
+          "loss": 3.505554095558498
+        }
+      ]
+    },
+    {
+      "val": {
+        "nats_per_token": 3.2113955387702355,
+        "bits_per_byte": 4.63306441811676,
+        "perplexity": 24.813690540321154,
+        "tokens": 832,
+        "bytes": 832
+      },
+      "client_drift_norm": 1.90189049243927,
+      "aggregation": "multi-krum",
+      "multi_krum_selected": [
+        1,
+        4,
+        2,
+        3
+      ],
+      "wan_active_clients": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "clients": [
+        {
+          "client": 0,
+          "windows": 46,
+          "loss": 3.609431733255801
+        },
+        {
+          "client": 1,
+          "windows": 46,
+          "loss": 3.2245626656905464
+        },
+        {
+          "client": 2,
+          "windows": 46,
+          "loss": 3.268816056458846
+        },
+        {
+          "client": 3,
+          "windows": 46,
+          "loss": 3.215307318645975
+        },
+        {
+          "client": 4,
+          "windows": 46,
+          "loss": 3.2493692688319995
+        }
+      ]
+    }
+  ]
+}

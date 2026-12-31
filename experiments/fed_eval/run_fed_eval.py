@@ -15,10 +15,12 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fed_eval  # noqa: E402
+from robust_aggregation import supported_aggregators
 
 
 METHODS = ["fedavg", "fedprox:0.01", "fedprox:0.1", "fedprox:1.0", "scaffold", "fednova", "multi-krum"]
 ATTACKS = ["none", "label-flip", "scale"]
+DEFAULT_SEEDS = [42, 43, 44]
 
 
 def stats(values: list[float]) -> dict[str, Any]:
@@ -78,9 +80,37 @@ def svg_chart(aggregate: list[dict[str, Any]], path: Path) -> None:
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
+def _resolve_counts(args: argparse.Namespace) -> tuple[int, int]:
+    """Resolve Byzantine/Sybil counts from the primary and legacy flags.
+
+    Primary flags (``--byzantine-f``/``--sybil-identities``) win; legacy flags
+    (``--byzantine-clients``/``--sybil-clients``) default to None and resolve
+    to 1/0.  Passing both with different values is an error.
+    """
+    bf, bc = args.byzantine_f, args.byzantine_clients
+    if bf is not None and bc is not None and bf != bc:
+        raise ValueError(
+            "--byzantine-f and --byzantine-clients conflict; use one flag "
+            f"(got f={bf}, clients={bc})"
+        )
+    resolved_bf = bf if bf is not None else (bc if bc is not None else 1)
+    ss, sc = args.sybil_identities, args.sybil_clients
+    if ss is not None and sc is not None and ss != sc:
+        raise ValueError(
+            "--sybil-identities and --sybil-clients conflict; use one flag "
+            f"(got s={ss}, clients={sc})"
+        )
+    resolved_s = ss if ss is not None else (sc if sc is not None else 0)
+    if resolved_bf < 0:
+        raise ValueError(f"--byzantine-f must be >= 0 (got {resolved_bf})")
+    if resolved_s < 0:
+        raise ValueError(f"--sybil-identities must be >= 0 (got {resolved_s})")
+    return resolved_bf, resolved_s
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--seeds", type=int, nargs="+", default=[42, 43, 44])
+    p.add_argument("--seeds", type=int, nargs="+", default=DEFAULT_SEEDS)
     p.add_argument("--methods", default=",".join(METHODS))
     p.add_argument("--attacks", default=",".join(ATTACKS))
     p.add_argument("--alpha", type=float, default=1.0)
@@ -103,7 +133,11 @@ def main() -> int:
                    help="Limit the number of training windows (smoke/CI only).")
     p.add_argument("--label-flip-frac", type=float, default=0.2)
     p.add_argument("--scale", type=float, default=5.0)
-    p.add_argument("--byzantine-clients", type=int, default=1)
+    p.add_argument("--byzantine-f", type=int, default=None,
+                   help="Number of Byzantine nominal clients (0 <= f < n). "
+                        "Primary flag; overrides --byzantine-clients.")
+    p.add_argument("--byzantine-clients", type=int, default=None,
+                   help="Legacy alias for --byzantine-f (default 1).")
     p.add_argument("--bft-protection", action="store_true", default=True)
     p.add_argument("--no-bft-protection", dest="bft_protection", action="store_false")
     p.add_argument("--no-bft-attacks", action="store_true",
@@ -152,8 +186,15 @@ def main() -> int:
                    help="dp-sgd accountant max integer RDP order (default 256).")
     p.add_argument("--adaptive-attack", action="store_true",
                    help="Client 0 alternates label-flip/scale each round; BFT mode still depends on --no-bft-attacks.")
-    p.add_argument("--sybil-clients", type=int, default=0,
-                   help="Duplicate client 0's shard on the last N identities and include them in the Byzantine set.")
+    p.add_argument("--sybil-identities", type=int, default=None,
+                   help="Extra cloned client IDs (Sybil identities) appended after the nominal clients; "
+                        "they are Byzantine/colluding and are NOT honest clients. Primary flag; "
+                        "overrides --sybil-clients.")
+    p.add_argument("--sybil-clients", type=int, default=None,
+                   help="Legacy alias for --sybil-identities (default 0).")
+    p.add_argument("--aggregator", choices=supported_aggregators(), default=None,
+                   help="Robust aggregator: fedavg, multi-krum, coordinate-median, or trimmed-mean. "
+                        "Omit to preserve the 63-run effective-aggregation rule.")
     p.add_argument("--wan-latency-ms", type=float, default=0.0,
                    help="Simulated per-round WAN latency.")
     p.add_argument("--wan-bandwidth-mbps", type=float, default=0.0,
@@ -164,6 +205,10 @@ def main() -> int:
     p.add_argument("--threads", type=int, default=2)
     p.add_argument("--parallel", type=int, default=1)
     p.add_argument("--outdir", type=Path, default=Path(__file__).resolve().parent / "results_63")
+    p.add_argument("--dry-run", action="store_true",
+                   help="Build the config grid and exit without running (print counts/config).")
+    p.add_argument("--print-configs", action="store_true",
+                   help="With --dry-run, print the full config JSON to stdout.")
     args = p.parse_args()
     if args.dp_mode is None:
         if (args.dp_noise_multiplier is not None or args.dp_sigma > 0
@@ -171,6 +216,11 @@ def main() -> int:
             args.dp_mode = "update-noise"
         else:
             args.dp_mode = "none"
+    try:
+        args.byzantine_f, args.sybil_identities = _resolve_counts(args)
+    except ValueError as exc:
+        print(f"[fed-eval] config error: {exc}", file=sys.stderr)
+        return 1
     methods = [m.strip() for m in args.methods.split(",") if m.strip()]
     attacks = [a.strip() for a in args.attacks.split(",") if a.strip()]
     configs: list[dict[str, Any]] = []
@@ -205,8 +255,7 @@ def main() -> int:
                                             else args.dp_sigma
                                         ),
                                         "adaptive_attack": bool(args.adaptive_attack),
-                                        "sybil_clients": int(args.sybil_clients),
-                                        "dp_clip": float(args.dp_clip),
+                                                            "dp_clip": float(args.dp_clip),
                                         "dp_epsilon": float(args.dp_epsilon),
                                         "dp_delta": float(args.dp_delta),
                                         "dp_batch_size": None if args.dp_batch_size is None else int(args.dp_batch_size),
@@ -227,7 +276,11 @@ def main() -> int:
                     "data_limit": args.data_limit,
                     "label_flip_frac": args.label_flip_frac,
                     "scale": args.scale,
-                    "byzantine_clients": args.byzantine_clients,
+                    "byzantine_f": args.byzantine_f,
+                    "sybil_identities": args.sybil_identities,
+                    "byzantine_clients": args.byzantine_f,
+                    "sybil_clients": args.sybil_identities,
+                    "aggregator": args.aggregator,
                     "bft_protection": ((args.bft_protection and not (args.no_bft_attacks and attack != "none"))
                                       or method == "multi-krum"),
                     "device": args.device,
@@ -236,6 +289,15 @@ def main() -> int:
 
     if args.secure_agg and args.secagg_mode == "none":
         args.secagg_mode = "toy"
+
+    if args.dry_run:
+        if args.print_configs:
+            print(json.dumps(configs, indent=2))
+        else:
+            print(f"[fed-eval] dry-run: {len(configs)} configs -> {args.outdir}")
+            print("first:", json.dumps(configs[0], sort_keys=True))
+            print("last: ", json.dumps(configs[-1], sort_keys=True))
+        return 0
 
     args.outdir.mkdir(parents=True, exist_ok=True)
     print(f"[fed-eval] {len(configs)} configs -> {args.outdir}", flush=True)

@@ -1,0 +1,106 @@
+{
+  "schema": "fed-eval-byz-matrix/1",
+  "preset": "full",
+  "generated_at_utc": "2026-12-31T18:51:02+00:00",
+  "git": {
+    "git_sha": "acffbc6071bb7a5e78b8a06b9ebfbaf2b381ea5c",
+    "git_dirty": true
+  },
+  "environment": {
+    "python": "3.14.8",
+    "torch": "2.14.1+cpu",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "AMD64 Family 26 Model 96 Stepping 0, AuthenticAMD",
+    "threads": 1,
+    "device": "cpu"
+  },
+  "matrix": {
+    "n_clients": [
+      10,
+      20
+    ],
+    "byzantine_f": {
+      "10": [
+        1,
+        2,
+        3
+      ],
+      "20": [
+        1,
+        4,
+        6
+      ]
+    },
+    "sybil_identities": [
+      0,
+      2
+    ],
+    "aggregators": [
+      "fedavg",
+      "multi-krum",
+      "coordinate-median",
+      "trimmed-mean"
+    ],
+    "attacks": [
+      "none",
+      "label-flip",
+      "scale",
+      "sign-flip",
+      "gaussian",
+      "alie"
+    ],
+    "seeds": [
+      42,
+      43,
+      44,
+      45,
+      46
+    ],
+    "expected_cells": 288,
+    "actual_cells": 288,
+    "expected_runs": 1440,
+    "actual_runs": 1440,
+    "ok_runs": 1440,
+    "failed_runs": 0,
+    "complete": true
+  },
+  "template": {
+    "method": "fedavg",
+    "alpha": 1.0,
+    "rounds": 6,
+    "central_epochs": 1,
+    "local_epochs": 1,
+    "batch_size": 32,
+    "lr": 0.01,
+    "weight_decay": 0.0,
+    "seq_len": 48,
+    "d_model": 48,
+    "n_layers": 1,
+    "n_heads": 4,
+    "ffn_dim": 96,
+    "dropout": 0.0,
+    "val_fraction": 0.1,
+    "data_limit": 256,
+    "label_flip_frac": 0.2,
+    "scale": 5.0,
+    "gaussian_sigma": 0.1,
+    "alie_scale": 1.0,
+    "alie_target": "global",
+    "secagg_mode": "none",
+    "dp_mode": "none",
+    "threads": 1,
+    "device": "cpu",
+    "equal_clients": false,
+    "bft_protection": false
+  },
+  "limits": [
+    "Toy single-process simulation; not a product FL/WAN deployment.",
+    "Same-process clients; no network/transport/security/privacy guarantees.",
+    "Multi-Krum/coordinate-median/trimmed-mean are synchronous toy rules; not a BFT proof.",
+    "Sybil identities are extra cloned Byzantine participants; not a Sybil-resistance proof.",
+    "Attacks are toy poisoning rules; alie is adaptive within a round but not an adversary-model proof.",
+    "dp-mode=none/update-noise only; dp-sgd rejects attacks/BFT/Sybil by design.",
+    "No real WAN, no production deployment, no convergence/robustness guarantee."
+  ],
+  "reproduce": "python experiments/fed_eval/run_byz_matrix.py --preset full --outdir results_p3_byz --parallel 12"
+}

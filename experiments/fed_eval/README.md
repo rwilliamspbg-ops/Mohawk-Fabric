@@ -61,6 +61,13 @@ Key observations from this matrix:
 - `bench_dp_modes.py`, `P2_DP_SGD.md`: Phase 2 mode/epsilon benchmark and report.
 - `results_p2_dp_sgd/mode_matrix.json`, `epsilon_table.csv`: Phase 2 benchmark artifacts.
 - `tests/test_dp_sgd_phase2.py`: Phase 2 DP mechanism/accountant/mode/failure/regression tests (16: 14 fast, 2 slow).
+- `robust_aggregation.py`: extensible aggregator registry/interface (`fedavg`, `fednova`, `multi-krum`, `coordinate-median`, `trimmed-mean`) and the AggregationResult contract.
+- `byz_attacks.py`: attack hooks/registry (`none`, `label-flip`, `scale`, `sign-flip`, `gaussian`, `alie`) and validation.
+- `run_byz_matrix.py` + `byz_matrix.json`: Phase 3 matrix runner/config (full 1,440-run/288-cell preset; smoke 48-run preset), CSV/JSONL/JSON artifacts, failure recording, exit codes.
+- `plot_byz_matrix.py`: dependency-free SVG plots (delta, honest retention, robust-vs-baseline) + `summary.md`.
+- `tests/test_byz_matrix_p3.py`: 19 fast CPU tests (attack wiring incl. Sybil, Sybil separation, aggregator correctness/robustness/extensibility, no-vacuity, 63 default dry-run/bitwise fixture, failure handling, runner outputs/plot, full grid config).
+- `results_p3_byz/`: full matrix artifacts (runs.jsonl/runs.csv/summary.csv/results.json/matrix_meta.json/plots/summary.md).
+- `.github/workflows/fed-eval-p3.yml`: fast (19 tests + 12-config smoke/plot) and slow (dispatch/weekly full matrix) jobs; Makefile `fed-eval-p3-fast` / `fed-eval-p3` targets.
 
 ## Reproduce
 
@@ -175,12 +182,50 @@ python experiments/fed_eval/run_fed_eval.py --methods fedavg --attacks none \
 ```
 
 
+## Phase 3 — Byzantine/Sybil matrix
+
+`run_byz_matrix.py` + `byz_matrix.json` build a separate matrix; it does not
+mutate the 63-run default. Aggregators live behind the
+`robust_aggregation.Aggregator` registry: `fedavg` (no-BFT/vulnerable baseline),
+`multi-krum`, `coordinate-median`, `trimmed-mean` (`fednova` is also registered).
+Attacks: `none`, `label-flip`, `scale`, `sign-flip`, `gaussian`, `alie` (ALIE is
+adaptive within a round). `--byzantine-f` and `--sybil-identities` are separate:
+Sybil identities are extra cloned Byzantine IDs appended after the nominal
+clients, counted in the Byzantine set, and are not honest clients. The full
+preset covers n {10,20}, f {1,floor(n/5),floor(n/3)}, Sybil {0,2}, the four
+aggregators, six attacks, and 5 seeds (1,440 runs / 288 cells); the smoke preset
+is 48 runs / 1 seed. Outputs: `runs.jsonl` (full per-run results/provenance),
+`runs.csv`, `summary.csv` (honest retention, attack impact, FedAvg no-BFT baseline
+comparison), `results.json`, `matrix_meta.json`, and `plot_byz_matrix.py` SVGs /
+`summary.md`.
+
+```bash
+python experiments/fed_eval/run_byz_matrix.py --preset full \
+  --outdir experiments/fed_eval/results_p3_byz --parallel 12
+python experiments/fed_eval/plot_byz_matrix.py \
+  --summary experiments/fed_eval/results_p3_byz/summary.csv \
+  --outdir experiments/fed_eval/results_p3_byz/plots
+python -m pytest -q experiments/fed_eval/tests/test_byz_matrix_p3.py  # 19 fast CPU tests
+make fed-eval-p3-fast   # tests + 12-config smoke + plot
+make fed-eval-p3        # fast + full 1,440-run matrix (slow)
+```
+
+CI: `.github/workflows/fed-eval-p3.yml` (fast: 19 tests + 12-config smoke/plot;
+slow: dispatch/weekly full matrix + plots). The 63-run default is unchanged:
+`run_fed_eval.py --dry-run` still yields 63 configs with F=1/S=0, aggregator
+None, DP/SecAgg none; optional `--byzantine-f`/`--sybil-identities`/`--aggregator`
+flags do not mutate defaults. The full matrix result is 1,440/1,440 runs ok,
+288 cells, 0 failures (see `results_p3_byz/matrix_meta.json` and
+`P13_BYZANTINE_SYBIL.md`). This is a toy single-process simulation, not a
+BFT/Sybil-resistance/robustness/production/WAN/DP guarantee.
+
 ## Claim boundaries / limitations
 
 - Toy single-process simulation; clients are in-process, not separate network participants.
 - No network transport, latency, security, secure aggregation, or BFT proof; the native SecAgg path is a single-process semi-honest skeleton.
 - DP modes: `none` is no DP; `update-noise` is non-accounting Gaussian update noise (epsilon None, not formal DP); `dp-sgd` is client-side per-example DP-SGD with an integer-order sampled-Gaussian RDP accountant under Poisson sampling, FedAvg-only, attack=none, dropout=0, no BFT, and reported steps. It is a mechanism-level toy claim, not a product/deployment/participation-privacy guarantee; it excludes SecAgg quantization/dropout/malicious clients and PLD/fractional-alpha. See `P2_DP_SGD.md`.
-- SCAFFOLD is a control-variate approximation; FedNova uses data-size weights; Multi-Krum is synchronous weight-space Krum with f=1, not a full robustness proof.
+- SCAFFOLD is a control-variate approximation; FedNova uses data-size weights; Multi-Krum/Coordinate Median/Trimmed Mean are synchronous weight-space toy rules requiring f<n / f<n/2 / n>=2f+1 respectively, not a full robustness proof. Unsupported combinations fail/record instead of silently falling back to FedAvg.
+- Phase 3 Sybil identities are extra cloned Byzantine IDs appended after the nominal clients (counted in the Byzantine set, not honest); there is no identity verification or Sybil-resistance proof. ALIE is adaptive within a round, not an adversary-model/convergence proof. The full matrix is a toy single-process simulation, not a BFT/robustness/production/WAN/DP guarantee.
 - The 63-run matrix is only α=1.0, 10 rounds, 3 clients, 3 seeds. Heterogeneity α ∈ {0.1,0.5,1.0,10.0} and rounds {6,10,20} were not run in this 63-run matrix.
 - FedAvg/FedProx/SCAFFOLD/FedNova attack rows use Multi-Krum when BFT is ON; they are not vulnerable FedAvg attack results.
 - Not a product claim, WAN deployment claim, or guarantee of convergence/robustness.

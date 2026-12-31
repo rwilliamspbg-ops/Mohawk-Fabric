@@ -1,0 +1,109 @@
+{
+  "schema": "fed-eval-byz-matrix/1",
+  "description": "Phase 3 Byzantine/Sybil matrix presets. The full preset covers n in {10,20}, f in {1, floor(n/5), floor(n/3)}, Sybil identity counts 0/2, all four required aggregators, all six attacks (none + five poisoning rules), and five seeds. The smoke preset is a fast runner/config smoke, not a results artifact.",
+  "presets": {
+    "full": {
+      "n_clients": [10, 20],
+      "byzantine_f": {
+        "10": [1, 2, 3],
+        "20": [1, 4, 6]
+      },
+      "sybil_identities": [0, 2],
+      "aggregators": [
+        "fedavg",
+        "multi-krum",
+        "coordinate-median",
+        "trimmed-mean"
+      ],
+      "attacks": [
+        "none",
+        "label-flip",
+        "scale",
+        "sign-flip",
+        "gaussian",
+        "alie"
+      ],
+      "seeds": [42, 43, 44, 45, 46],
+      "template": {
+        "method": "fedavg",
+        "alpha": 1.0,
+        "rounds": 6,
+        "central_epochs": 1,
+        "local_epochs": 1,
+        "batch_size": 32,
+        "lr": 0.01,
+        "weight_decay": 0.0,
+        "seq_len": 48,
+        "d_model": 48,
+        "n_layers": 1,
+        "n_heads": 4,
+        "ffn_dim": 96,
+        "dropout": 0.0,
+        "val_fraction": 0.1,
+        "data_limit": 256,
+        "label_flip_frac": 0.2,
+        "scale": 5.0,
+        "gaussian_sigma": 0.1,
+        "alie_scale": 1.0,
+        "alie_target": "global",
+        "secagg_mode": "none",
+        "dp_mode": "none",
+        "threads": 1,
+        "device": "cpu",
+        "equal_clients": false,
+        "bft_protection": false
+      }
+    },
+    "smoke": {
+      "n_clients": [5],
+      "byzantine_f": {
+        "5": [1]
+      },
+      "sybil_identities": [0, 1],
+      "aggregators": [
+        "fedavg",
+        "multi-krum",
+        "coordinate-median",
+        "trimmed-mean"
+      ],
+      "attacks": [
+        "none",
+        "label-flip",
+        "scale",
+        "sign-flip",
+        "gaussian",
+        "alie"
+      ],
+      "seeds": [42],
+      "template": {
+        "method": "fedavg",
+        "alpha": 1.0,
+        "rounds": 2,
+        "central_epochs": 1,
+        "local_epochs": 1,
+        "batch_size": 16,
+        "lr": 0.01,
+        "weight_decay": 0.0,
+        "seq_len": 32,
+        "d_model": 32,
+        "n_layers": 1,
+        "n_heads": 2,
+        "ffn_dim": 64,
+        "dropout": 0.0,
+        "val_fraction": 0.1,
+        "data_limit": 128,
+        "label_flip_frac": 0.2,
+        "scale": 5.0,
+        "gaussian_sigma": 0.5,
+        "alie_scale": 2.0,
+        "alie_target": "global",
+        "secagg_mode": "none",
+        "dp_mode": "none",
+        "threads": 1,
+        "device": "cpu",
+        "equal_clients": false,
+        "bft_protection": false
+      }
+    }
+  }
+}
