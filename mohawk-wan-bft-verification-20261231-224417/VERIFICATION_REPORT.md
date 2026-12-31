@@ -21,8 +21,9 @@ Repo: `https://github.com/rwilliamspbg-ops/Mohawk-Fabric`
 - **Cost/cleanup:** one primary RTX 3090 instance was used; the observed all-in
   billing rate was $0.3025926/hour with ~83.56 minutes uptime at the time of the
   cost query. The planned 4-hour all-in exposure was $1.210370, far below the
-  $10.00 cap. Final invoice and zero-instance confirmation are recorded in the
-  cleanup section after the final cleanup step.
+  $10.00 cap. Cleanup is complete: instance destroyed, throwaway key 2813480
+  deleted, local key directory removed, `show instances` reports 0 instances,
+  and the final invoice-v1 charge for 69260855 is **$0.465**.
 - **No claim is made** of production multi-region BFT, full WAN resilience, or a
   formal security proof. This is a controlled multi-node WAN approximation on one
   host.
@@ -212,6 +213,8 @@ counters or a physical RTT distribution. Full per-cell values are in
 - `results/runs.jsonl` — one JSON object per run (288 records).
 - `results/runs.tar.gz` — full per-run logs/JSON from the remote run directory.
 - `results/matrix_meta.json`, `results/topology.json` — matrix/topology metadata.
+- `results/final_invoice_69260855.json` — final $0.465 invoice row for the instance.
+- `results/instance_query_after_destroy.json` — zero-instance confirmation record.
 - `results/summary_chart.svg` — mean final MSE by attack/aggregator.
 - `attack_matrix.csv` — one row per executed cell with topology constants.
 - `latency_loss_summary.csv` — aggregate latency/loss/delta table.
@@ -234,10 +237,15 @@ See `CLAIM_BOUNDARY.md` for the exact non-claims.
 At the time of the cost query, instance `69260855` was running with 83.56 minutes
 uptime and `dph_total` $0.3025925925925926/hour (including the instance's
 storage/bandwidth components). The planned 4-hour all-in exposure was $1.210370.
-The final invoice, zero-instance confirmation, and throwaway-key deletion are
-recorded in the cleanup step after artifacts were retrieved; `instance_metadata.txt`
-is updated with the final charge/cleanup status. No residual instances should
-remain after the final cleanup.
+
+Cleanup is complete: `vastai destroy instance 69260855 -y` succeeded, the
+throwaway Vast key `2813480` was deleted (`vastai delete ssh-key 2813480` ->
+`{'success': True}`), the local scratch key directory was removed, and
+`vastai show instances` reports `total_instances: 0` / `instances_found: 0`.
+The final invoice-v1 charge for `69260855` is **$0.465** (1.473 GPU hours,
+1.485 storage hours, 0.9 GB download), well below the $10.00 hard limit.
+`results/final_invoice_69260855.json` and `results/instance_query_after_destroy.json`
+record the charge/zero-instance checks; `instance_metadata.txt` is updated.
 
 ## 7. Reproduction
 

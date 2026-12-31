@@ -60,8 +60,10 @@ not a formal security proof.
 8. The FL Beta gate used a pinned environment (transformers 4.46.3, peft 0.14.0,
    etc.) after an unpinned environment self-test failure; that pin is an
    environment-compatibility measure, not a product claim.
-9. The final cost/cleanup is recorded only after the instance is destroyed and
-   zero instances are confirmed; no cleanup claim is made before that point.
+9. Cleanup is complete: instance 69260855 destroyed, throwaway Vast key 2813480
+   deleted, local key directory removed, `show instances` reports 0 instances,
+   and the final invoice-v1 charge for 69260855 is **$0.465** (below the
+   $10.00 hard limit).
 
 ## Cost boundary
 

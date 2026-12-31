@@ -41,8 +41,10 @@ OFFER / COST
   planned_20pct_gpu_buffer: 1.032889
   planned_max_exposure: under 3.00
   hard_limit: 10.00
-  final_invoice_usd: PENDING — recorded after destruction
-  final_charge_confirmed: PENDING — recorded after destruction
+  final_invoice_usd: 0.465
+  final_charge_confirmed: yes (Vast invoice-v1, instance 69260855, 1-day charge)
+  zero_instances_confirmation: yes (show instances -> total_instances 0)
+  final_cleanup_log: attached to this artifact
 
 REMOTE TOOLCHAIN / REPO
   python: 3.11.11 (conda base)
@@ -62,12 +64,13 @@ REMOTE TOOLCHAIN / REPO
 
 SSH KEY / CLEANUP
   throwaway_key: /root/.ssh/... (instance-side) / local scratch key id_ed25519
-  vast_key_id: 2813511
+  vast_key_id: 2813480 (throwaway; delete verified)
+  attach_response_key_id: 2813511 (from the attach command log)
   vast_key_comment: mohawk-wan-bft-throwaway
-  key_deletion: PENDING — after artifact retrieval and instance destruction
-  instance_destruction: PENDING — after artifact retrieval
-  zero_instances_confirmation: PENDING — after destruction
-  final_cleanup_log: appended after destruction
+  key_deletion: yes (vastai delete ssh-key 2813480 -> success)
+  instance_destruction: yes (vastai destroy instance 69260855 -> success)
+  zero_instances_confirmation: yes (show instances -> total_instances 0)
+  final_cleanup_log: attached to this artifact
 
 NOTE
   No credentials are reproduced here. The throwaway key is destroyed with the

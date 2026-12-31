@@ -78,7 +78,7 @@ Planned vs executed:
 | Latency/loss injection | 30 ms / 1% via application Link | Same; captured in `results/summary.csv` and `results/latency_loss_summary.csv` |
 | Optional Phase 2 real gate | only if budget remains | Not run: repo docs state `make phase2` needs a separate RPC-enabled llama.cpp/GGUF harness and was not invoked |
 | Optional real Gateway E2E | only if budget remains | Not run: requires an OpenAI-compatible upstream plus a model; no such upstream/model was provisioned |
-| Cleanup | destroy instance, delete keys, confirm 0 instances | Planned; executed in the final cleanup step after artifacts were retrieved (see `instance_metadata.txt` and the final cleanup log) |
+| Cleanup | destroy instance, delete keys, confirm 0 instances | Executed: instance 69260855 destroyed, throwaway Vast key 2813480 deleted, local key directory removed, `show instances` reports `total_instances 0`; final invoice-v1 charge for 69260855 is **$0.465** (below the $10.00 cap). |
 
 ## 4. Artifact handling
 
@@ -106,6 +106,8 @@ Planned vs executed:
 
 ## 6. Cleanup obligation
 
-Destroy every instance, delete the throwaway key, confirm zero instances remain,
-and record the final invoice/charge. This PLAN is updated with the final cleanup
-result after the instance is destroyed; no claim is made until that is verified.
+Instance 69260855 was destroyed, throwaway Vast key 2813480 was deleted, the
+local key directory was removed, `show instances` reports `total_instances 0`,
+and the final invoice-v1 charge for 69260855 is **$0.465** (below the $10.00
+hard limit). See `results/final_invoice_69260855.json`,
+`results/instance_query_after_destroy.json`, and `instance_metadata.txt`.
