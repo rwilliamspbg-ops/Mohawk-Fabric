@@ -31,6 +31,21 @@ Two reachable Vast hosts were used: server `69160778` on South Korea (host 40632
 
 Server: total 5.9596 s, 113,520 bytes, final held-out MSE 0.013827; mean per-round 0.297 s, 5,676 bytes/round, 0.1527 Mbps. Clients: totals 5.9586–5.9817 s; final local MSE 0.008805, 0.009544, and 0.011504 for client IDs 0–2; per-round 0.296–0.299 s and 953 bytes down/up each. This is a real cross-host TCP path with actual socket bytes; no loss/latency/bandwidth emulation was injected. The earlier loopback numbers remain a separate local check, not the WAN result.
 
+## Latency and packet loss
+
+`experiments/fed_eval/wan_netem.py` adds an application-level stop-and-wait message layer to the TCP harness. Every model message and ACK carries a sequence number; the sender waits for an ACK and retransmits after `--ack-timeout`, bounded by `--max-retries`. `--latency-ms` is a one-way delay applied on sends; `--loss-prob` drops each data frame or ACK on that endpoint's sends. Both `wan_fl.py` and `cross_wan_onstart.py` expose `--latency-ms`, `--loss-prob`, `--ack-timeout`, and `--max-retries`.
+
+This is not IP-level packet loss: TCP would retransmit dropped segments, so loss is emulated as lost messages/ACKs at the application layer. Set `--loss-prob` on the server for downlink and on the client for uplink; setting both gives each direction its own configured probability rather than compounding one direction. Local integration with three clients, 3 rounds, 20 ms latency, and 3% loss completed with all three client files and a server result.
+
+Example:
+
+```bash
+python experiments/fed_eval/wan_fl.py --mode server --port 50051 --clients 3 --latency-ms 40 --loss-prob 0.02
+python experiments/fed_eval/wan_fl.py --mode client --server-host WAN_HOST --server-port 50051 --client-id 0 --latency-ms 40 --loss-prob 0.02
+```
+
+For the Vast onstart path, `cross_wan_onstart.py` now imports `wan_netem.py`; fetch both modules on the instance, not just the main script.
+
 ## Claim boundary
 
-Toy DP-SGD linear model and toy TCP FL; no product DP, no formal SMPC/BFT, no real WAN. Next: sampled DP-SGD with a maintained accountant (e.g. RDP/PLD with Poisson sampling), cross-host deployment/port exposure, and a real latency/bandwidth/loss probe.
+Toy DP-SGD linear model and toy TCP FL; no product DP, no formal SMPC/BFT. A real cross-host Vast WAN path exists, and the harness now supports application-level latency/loss with retransmission, but these are toy models, not a production network or DP/BFT claim. Next: sampled DP-SGD with a maintained accountant (e.g. RDP/PLD with Poisson sampling), and an IP-level latency/loss/bandwidth probe (e.g. netem) if TCP retransmission semantics are wanted rather than application-message loss.

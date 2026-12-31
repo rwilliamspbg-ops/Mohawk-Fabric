@@ -7,6 +7,13 @@ Client: trains on its own deterministic shard, sends the updated model back.
 
 This uses actual sockets/pickled tensors, not in-process sleeps. Run the server
 on one host and clients on another for a real WAN path.
+
+Latency and loss are emulated at the application-message layer by
+`wan_netem.Link`: TCP remains the byte transport, while each model message and
+ACK gets a sequence number and retransmission. `--latency-ms` adds one-way
+delay on sends; `--loss-prob` drops each data frame or ACK on this endpoint's
+sends and the sender retries after `--ack-timeout` (bounded by
+`--max-retries`).
 """
 
 from __future__ import annotations
@@ -22,6 +29,8 @@ import time
 from pathlib import Path
 
 import torch
+
+from wan_netem import Link
 
 
 def recv_exact(sock: socket.socket, n: int) -> bytes:
@@ -83,12 +92,15 @@ def server(args) -> int:
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     s.bind((args.host, args.port))
     s.listen(args.clients)
-    print(f"server listening {args.host}:{args.port} dim={args.dim} clients={args.clients} rounds={args.rounds}", flush=True)
+    print(f"server listening {args.host}:{args.port} dim={args.dim} clients={args.clients} rounds={args.rounds} latency_ms={args.latency_ms} loss_prob={args.loss_prob}", flush=True)
     conns = []
     for _ in range(args.clients):
         c, addr = s.accept()
         conns.append((c, addr))
         print(f"client connected {addr}", flush=True)
+    links = [Link(c, loss_prob=args.loss_prob, latency_ms=args.latency_ms,
+                 timeout=args.ack_timeout, max_retries=args.max_retries)
+             for c, _ in conns]
     per_round = []
     t0 = time.time()
     for r in range(args.rounds):
@@ -96,11 +108,13 @@ def server(args) -> int:
         bytes_up = 0
         # broadcast model
         model = (w, b)
-        for c, _ in conns:
-            bytes_up += send_msg(c, model)
+        model_bytes = len(pickle.dumps(model, protocol=pickle.HIGHEST_PROTOCOL))
+        for link in links:
+            link.send(model)
+        bytes_up += model_bytes * len(links)
         updates = []
-        for c, _ in conns:
-            updates.append(recv_msg(c))
+        for link in links:
+            updates.append(link.recv())
             bytes_up += len(pickle.dumps(updates[-1], protocol=pickle.HIGHEST_PROTOCOL))
         # equal average (linear model; clients have equal shard sizes)
         w_new = torch.zeros_like(w)
@@ -122,10 +136,15 @@ def server(args) -> int:
         "clients": args.clients,
         "rounds": args.rounds,
         "dim": args.dim,
+        "latency_ms": args.latency_ms,
+        "loss_prob": args.loss_prob,
+        "ack_timeout": args.ack_timeout,
+        "max_retries": args.max_retries,
         "total_seconds": total,
         "bytes_total": sum(x["bytes"] for x in per_round),
         "final_mse": evaluate(x, y, w, b),
         "per_round": per_round,
+        "link_stats": [link.stats for link in links],
     }
     Path(args.outdir).mkdir(parents=True, exist_ok=True)
     (Path(args.outdir) / "server.json").write_text(json.dumps(out, indent=2) + "\n")
@@ -135,21 +154,22 @@ def server(args) -> int:
     s.close()
     return 0
 
-
 def client(args) -> int:
     true_w = torch.randn(args.dim, 1, generator=torch.Generator().manual_seed(123))
     x, y = make_data(args.samples, args.dim, 1000 + args.client_id, true_w)
     w = torch.zeros(args.dim, 1)
     b = torch.zeros(1)
     s = socket.create_connection((args.server_host, args.server_port), timeout=args.timeout)
+    link = Link(s, loss_prob=args.loss_prob, latency_ms=args.latency_ms,
+                timeout=args.ack_timeout, max_retries=args.max_retries)
     per_round = []
     t0 = time.time()
     for r in range(args.rounds):
         rt0 = time.time()
-        w, b = recv_msg(s)
+        w, b = link.recv()
         w, b = train_local(x, y, w, b, args.local_steps, args.lr, args.batch, args.seed + args.client_id)
         bytes_down = len(pickle.dumps((w, b), protocol=pickle.HIGHEST_PROTOCOL))
-        send_msg(s, (w, b))
+        link.send((w, b))
         bytes_up = len(pickle.dumps((w, b), protocol=pickle.HIGHEST_PROTOCOL))
         ms = time.time() - rt0
         per_round.append({"round": r + 1, "seconds": ms, "bytes_down": bytes_down, "bytes_up": bytes_up, "throughput_mbps": (bytes_down + bytes_up) * 8 / ms / 1e6 if ms else 0})
@@ -161,15 +181,19 @@ def client(args) -> int:
         "server_host": args.server_host,
         "server_port": args.server_port,
         "rounds": args.rounds,
+        "latency_ms": args.latency_ms,
+        "loss_prob": args.loss_prob,
+        "ack_timeout": args.ack_timeout,
+        "max_retries": args.max_retries,
         "total_seconds": total,
         "per_round": per_round,
         "final_mse_local": evaluate(x, y, w, b),
+        "link_stats": link.stats,
     }
     Path(args.outdir).mkdir(parents=True, exist_ok=True)
     (Path(args.outdir) / f"client_{args.client_id}.json").write_text(json.dumps(out, indent=2) + "\n")
     s.close()
     return 0
-
 
 def main() -> int:
     p = argparse.ArgumentParser()
@@ -189,6 +213,14 @@ def main() -> int:
     p.add_argument("--client-id", type=int, default=0)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--timeout", type=float, default=30)
+    p.add_argument("--latency-ms", type=float, default=0.0,
+                   help="Emulated one-way latency applied by this endpoint on sends.")
+    p.add_argument("--loss-prob", type=float, default=0.0,
+                   help="Probability this endpoint drops each data frame or ACK (0 disables).")
+    p.add_argument("--ack-timeout", type=float, default=2.0,
+                   help="Seconds to wait for a message ACK before retransmitting.")
+    p.add_argument("--max-retries", type=int, default=100,
+                   help="Maximum send attempts per message before failing.")
     p.add_argument("--outdir", type=Path, default=Path("results_p10_wan"))
     args = p.parse_args()
     args.outdir.mkdir(parents=True, exist_ok=True)
