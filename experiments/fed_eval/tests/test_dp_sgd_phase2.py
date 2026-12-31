@@ -477,17 +477,18 @@ def test_none_regression_matches_phase1_head_tiny_config():
     # Tiny config: 3 clients, 2 rounds, data_limit 128, batch 16, seed 42.
     # These values were verified bit-identical against HEAD dde48cb.
     res = run(base_cfg(rounds=2, data_limit=128, clients=3, batch_size=16))
+    # Regression pins, but not bitwise across torch/CPU builds: CI observed
+    # ~5e-7 absolute drift from the local reference.
     assert res["fedavg"]["val"]["nats_per_token"] == pytest.approx(
-        3.2857491970062256, abs=1e-12
+        3.2857491970062256, abs=5e-6
     )
     assert res["centralized"]["val"]["nats_per_token"] == pytest.approx(
-        3.296808958053589, abs=1e-12
+        3.296808958053589, abs=5e-6
     )
-    assert res["delta"] == pytest.approx(-0.01106, abs=1e-12)
+    assert res["delta"] == pytest.approx(-0.01106, abs=1e-6)
     assert res["dp"]["mode"] == "none"
     assert res["dp"]["epsilon"] is None
     assert res["dp"]["is_formal_dp"] is False
-
 
 @pytest.mark.slow
 def test_update_noise_is_non_accounting_and_changes_training():
