@@ -67,7 +67,11 @@ class Link:
         # Data frames can arrive on this socket while this endpoint is waiting
         # for its own ACK.  Buffer them (and ACK them) so the sender is not
         # interrupted by the next round's model; recv() drains them first.
-        self.pending: list[Any] = []
+        # Buffered by sequence number.  A frame can legitimately arrive before
+        # the previous one if an ACK was lost and the sender retransmitted a
+        # newer message while an older one was still in flight; do not abort
+        # the whole round, just hold it until its predecessor arrives.
+        self.pending: dict[int, Any] = {}
         self.stats = {
             "sent": 0,
             "dropped": 0,
@@ -77,6 +81,7 @@ class Link:
             "received": 0,
             "duplicate": 0,
             "ack_sent": 0,
+            "out_of_order": 0,
         }
 
     def _send_frame(self, frame: dict[str, Any]) -> bool:
@@ -109,8 +114,12 @@ class Link:
                             return
                         if frame.get("type") == "data":
                             # Incoming data while sending: ACK and buffer it.
-                            self._send_ack(int(frame["seq"]))
-                            self.pending.append(frame["obj"])
+                            seq = int(frame["seq"])
+                            if seq <= self.last_seq:
+                                self._send_ack(seq)
+                                self.stats["duplicate"] += 1
+                                continue
+                            self.pending[seq] = frame["obj"]
                             self.stats["duplicate"] += 1
                             continue
                         # Unexpected ACK: ignore and keep waiting.
@@ -123,23 +132,39 @@ class Link:
                 time.sleep(0.005)
         raise TimeoutError(f"message seq {self.seq} not ACKed after {self.max_retries} attempts")
 
-    def recv(self) -> Any:
-        """Receive one application message, ACK it, and return its payload."""
-        if self.pending:
-            return self.pending.pop(0)
-        while True:
+    def recv(self, timeout: float = 10.0) -> Any:
+        """Receive one in-order application message, ACK it, and return payload.
+
+        Sequence gaps are buffered rather than fatal: stop-and-wait senders
+        can legitimately have a newer frame in flight while an older ACK is
+        lost.  If the predecessor never arrives, raise after ``timeout`` so
+        the caller can retry instead of hanging.
+        """
+        expected = self.last_seq + 1
+        if expected in self.pending:
+            obj = self.pending.pop(expected)
+            self._send_ack(expected)
+            self.last_seq = expected
+            self.stats["received"] += 1
+            return obj
+        deadline = time.monotonic() + float(timeout)
+        while time.monotonic() < deadline:
             frame = _recv_frame(self.sock)
             if frame.get("type") == "ack":
                 # ACK for a message sent by this endpoint; not data.
                 continue
             seq = int(frame["seq"])
-            if seq == self.last_seq:
+            if seq <= self.last_seq:
                 self._send_ack(seq)
                 self.stats["duplicate"] += 1
                 continue
-            if seq != self.last_seq + 1:
-                raise RuntimeError(f"out-of-order message seq {seq}, expected {self.last_seq + 1}")
-            self.last_seq = seq
-            self._send_ack(seq)
-            self.stats["received"] += 1
-            return frame["obj"]
+            if seq == expected:
+                self.last_seq = seq
+                self._send_ack(seq)
+                self.stats["received"] += 1
+                return frame["obj"]
+            self.pending[seq] = frame["obj"]
+            self.stats["out_of_order"] += 1
+        raise RuntimeError(
+            f"timed out waiting for seq {expected}; buffered={sorted(self.pending)}"
+        )
