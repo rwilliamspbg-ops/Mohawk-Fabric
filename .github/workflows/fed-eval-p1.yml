@@ -1,7 +1,8 @@
 name: fed-eval-p1
 
-# Fast CPU gates for Phase 1 (native secure-aggregation skeleton + toy baseline).
-# Does not run the full 63-run matrix or any GPU/WAN job.
+# Fast CPU gates for Phase 0/1/2 fast checks (native secure-aggregation skeleton,
+# toy baseline, and DP-SGD mechanism/mode/failure gates).
+# Does not run the full 63-run matrix, the DP 6-round utility, or any GPU/WAN job.
 #
 # Native mode is a single-process protocol skeleton: these gates check arithmetic,
 # exactness, and dropout abort/retry semantics - not security against a network
@@ -28,9 +29,9 @@ jobs:
         run: |
           python3 -m pip install --upgrade pip
           python3 -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-          python3 -m pip install pytest cryptography
+          python3 -m pip install pytest cryptography numpy
 
-      - name: Fast P0/P1 gates (CPU, tiny models)
+      - name: Fast P0/P1/P2 gates (CPU, tiny models)
         run: |
           python -m pytest -q \
             experiments/fed_eval/tests/test_secure_agg.py \
@@ -38,6 +39,11 @@ jobs:
             experiments/fed_eval/tests/test_secure_agg_deterministic.py \
             experiments/fed_eval/tests/test_p0_security_wiring.py \
             experiments/fed_eval/tests/test_secagg_native.py
+
+      - name: Fast DP phase 2 gates (CPU, tiny configs)
+        run: |
+          python -m pytest -q \
+            experiments/fed_eval/tests/test_dp_sgd_phase2.py -m "not slow"
 
       - name: Run toy vs native benchmark (fixed tiny config)
         run: python experiments/fed_eval/bench_secagg_modes.py
