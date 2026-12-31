@@ -230,6 +230,17 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
     client_windows = partition_clients(
         train_w, clients, alpha, seed, equal=bool(cfg.get("equal_clients", False))
     )
+    byz_f = int(cfg.get("byzantine_clients", 1))
+    sybil_n = int(cfg.get("sybil_clients", 0))
+    if sybil_n > 0:
+        if sybil_n >= clients:
+            raise ValueError("sybil_clients must be smaller than clients")
+        # Fake identities: duplicate client 0's shard on the last sybil_n slots.
+        for c in range(clients - sybil_n, clients):
+            client_windows[c] = client_windows[0]
+        byz_f = max(byz_f, sybil_n)
+    if byz_f >= clients:
+        raise ValueError("byzantine_clients must be smaller than clients")
     bytes_dev = tokenizer.token_bytes.to(device)
 
     torch.manual_seed(seed)
@@ -282,7 +293,7 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
         for c in range(clients):
             client_models[c].load_state_dict(global_model.state_dict())
             windows_c = client_windows[c]
-            if round_attack == "label-flip" and c == 0:
+            if round_attack == "label-flip" and c < byz_f:
                 windows_c = corrupt_labels(
                     windows_c, frac=float(cfg.get("label_flip_frac", 0.2)),
                     seed=seed * 100003 + r * 101 + c, vocab=tokenizer.vocab_size,
@@ -295,7 +306,7 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
                 corr_scale=float(cfg.get("scaffold_corr_scale", 0.003)),
             )
             state_c = {k: v.detach().clone() for k, v in client_models[c].state_dict().items()}
-            if round_attack == "scale" and c == 0:
+            if round_attack == "scale" and c < byz_f:
                 scale = float(cfg.get("scale", 5.0))
                 for k in state_c:
                     state_c[k] = global_before[k] + scale * (state_c[k] - global_before[k])
@@ -308,7 +319,7 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
         # Per-client losses are reported from the local train function below;
         # recompute the final client loss on its own shard for metrics.
         for c, cw in enumerate(client_windows):
-            if round_attack == "label-flip" and c == 0:
+            if round_attack == "label-flip" and c < byz_f:
                 cw = corrupt_labels(
                     cw, frac=float(cfg.get("label_flip_frac", 0.2)),
                     seed=seed * 100003 + r * 101 + c, vocab=tokenizer.vocab_size,
@@ -341,7 +352,7 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
 
         selected_idx: list[int] = []
         if effective_agg == "multi-krum":
-            selected_idx = multi_krum_select(client_states, f=int(cfg.get("byzantine_clients", 1)))
+            selected_idx = multi_krum_select(client_states, f=byz_f)
             weights = [1.0 / len(selected_idx) if i in selected_idx else 0.0 for i in range(clients)]
         elif effective_agg == "fednova":
             weights = [len(cw) / len(train_w) for cw in client_windows]
@@ -374,7 +385,8 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
             "mu": mu,
             "effective_aggregation": effective_agg,
             "bft_protection": bool(bft_requested),
-            "byzantine_clients": int(cfg.get("byzantine_clients", 1)),
+            "byzantine_clients": byz_f,
+            "sybil_clients": sybil_n,
         },
         "centralized": {"val": central_val, "wall_seconds": round(central_time, 3)},
         "fedavg": {

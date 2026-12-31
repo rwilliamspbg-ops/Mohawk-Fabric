@@ -112,6 +112,8 @@ def main() -> int:
                    help="Toy Gaussian update noise std added before aggregation; not a formal DP-SGD budget.")
     p.add_argument("--adaptive-attack", action="store_true",
                    help="Client 0 alternates label-flip/scale each round; BFT mode still depends on --no-bft-attacks.")
+    p.add_argument("--sybil-clients", type=int, default=0,
+                   help="Duplicate client 0's shard on the last N identities and include them in the Byzantine set.")
     p.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     p.add_argument("--threads", type=int, default=2)
     p.add_argument("--parallel", type=int, default=1)
@@ -139,6 +141,7 @@ def main() -> int:
                     "secure_agg": bool(args.secure_agg),
                     "dp_sigma": float(args.dp_sigma),
                     "adaptive_attack": bool(args.adaptive_attack),
+                    "sybil_clients": int(args.sybil_clients),
                     "weight_decay": args.weight_decay,
                     "seq_len": args.seq_len,
                     "d_model": args.d_model,
@@ -210,7 +213,7 @@ def main() -> int:
             "--no-bft-attacks makes non-Multi-Krum attack rows vulnerable (FedAvg/FedNova/FedProx/SCAFFOLD aggregation); Multi-Krum stays robust.",
             "Secure aggregation is a toy pairwise-masked FedAvg test, not secure robust aggregation or a privacy proof.",
             "DP is Gaussian update noise, not formal DP-SGD/privacy accounting.",
-            "Adaptive attack alternates label-flip/scale for client 0; Sybil is represented by multiple Byzantine clients (byzantine_clients), not fake identities.",
+            "Adaptive attack alternates label-flip/scale for all Byzantine clients; Sybil duplicates client 0's shard on fake identities and includes them in the Byzantine set.",
             "Results are for the stated 2.78M model, 3 clients, alpha=1.0, 10 rounds, 3 seeds only.",
         ],
         "configs": results,
