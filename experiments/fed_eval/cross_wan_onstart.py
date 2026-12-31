@@ -76,7 +76,7 @@ def server(args):
     for c, _ in conns: c.close()
     s.close()
 
-def client(args):
+def _client_one(args):
     true_w = torch.randn(args.dim, 1, generator=torch.Generator().manual_seed(123))
     x, y = make_data(args.samples, args.dim, 1000 + args.client_id, true_w)
     w, b = torch.zeros(args.dim, 1), torch.zeros(1)
@@ -103,6 +103,14 @@ def client(args):
     print("CLIENT_DONE", json.dumps({"client_id": args.client_id, "total_seconds": out["total_seconds"], "final_mse_local": out["final_mse_local"]}), flush=True)
     s.close()
 
+def client(args):
+    if args.client_count <= 1:
+        return _client_one(args)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=args.client_count) as ex:
+        list(ex.map(lambda i: _client_one(argparse.Namespace(**{**vars(args), "client_id": i})),
+                   range(args.client_count)))
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--role", choices=["server", "client"], required=True)
@@ -119,6 +127,7 @@ def main():
     p.add_argument("--local-steps", type=int, default=5)
     p.add_argument("--batch", type=int, default=64)
     p.add_argument("--client-id", type=int, default=0)
+    p.add_argument("--client-count", type=int, default=1)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--outdir", default="/root/results")
     a = p.parse_args()
