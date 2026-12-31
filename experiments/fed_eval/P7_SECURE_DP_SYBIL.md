@@ -24,7 +24,7 @@ FedAvg, no attack, 3/5 clients, 10 rounds, 3 seeds. Mask vs plain:
 | 5 | 43 | +0.1578 | +0.1551 | 0.0028 |
 | 5 | 44 | +0.1598 | +0.1605 | 0.0007 |
 
-The secure path runs and the aggregate is close, but it is **not bit-identical** (differences up to ~0.011 in Δ, larger at 5 clients). Before claiming SecAgg equivalence, add a same-run mask-sum-zero/unit test and a deterministic aggregation comparison. This is a toy masking test, not a secure robust aggregation or privacy proof.
+The secure path runs and the aggregate is close, but it is **not bit-identical** (differences up to ~0.011 in Δ, larger at 5 clients). The mask algebra is now unit-tested: `tests/test_secure_agg.py` passes for 2/3/5 clients, verifying masks sum to zero and the FedAvg average of masked states equals the plain average on the same inputs. The end-to-end discrepancy is therefore not mask algebra; it needs a deterministic same-run aggregation comparison / run-to-run check before claiming exact SecAgg equivalence. This is a toy masking test, not a secure robust aggregation or privacy proof.
 
 ## DP noise
 

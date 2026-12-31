@@ -102,6 +102,26 @@ def multi_krum_select(models: list[dict[str, torch.Tensor]], f: int = 1) -> list
     return order[:k]
 
 
+def secure_agg_masks(client_states: list[dict[str, torch.Tensor]], seed: int, r: int) -> list[dict[str, torch.Tensor]]:
+    """Pairwise additive masks whose sum over clients is zero for every key."""
+    clients = len(client_states)
+    masks = [
+        {k: torch.zeros_like(v) for k, v in client_states[0].items()}
+        for _ in range(clients)
+    ]
+    for c in range(clients):
+        for d in range(c + 1, clients):
+            for k in client_states[c]:
+                m = torch.randn(
+                    client_states[c][k].shape,
+                    device=client_states[c][k].device,
+                    dtype=client_states[c][k].dtype,
+                )
+                masks[c][k] = masks[c][k] + m
+                masks[d][k] = masks[d][k] - m
+    return masks
+
+
 def average_states(states: list[dict[str, torch.Tensor]], weights: list[float] | None = None) -> dict[str, torch.Tensor]:
     if weights is None:
         weights = [1.0 / len(states)] * len(states)
@@ -311,21 +331,7 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
         if cfg.get("secure_agg"):
             if effective_agg != "fedavg":
                 raise ValueError("secure_agg is only supported with FedAvg aggregation in this toy harness")
-            gen = torch.Generator().manual_seed(seed * 1000003 + r * 9176 + 17)
-            masks = [
-                {k: torch.zeros_like(v) for k, v in client_states[0].items()}
-                for _ in range(clients)
-            ]
-            for c in range(clients):
-                for d in range(c + 1, clients):
-                    for k in client_states[c]:
-                        m = torch.randn(
-                            client_states[c][k].shape,
-                            device=client_states[c][k].device,
-                            dtype=client_states[c][k].dtype,
-                        )
-                        masks[c][k] = masks[c][k] + m
-                        masks[d][k] = masks[d][k] - m
+            masks = secure_agg_masks(client_states, seed, r)
             for c in range(clients):
                 for k in client_states[c]:
                     client_states[c][k] = client_states[c][k] + masks[c][k]
