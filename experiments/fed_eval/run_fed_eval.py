@@ -104,6 +104,14 @@ def main() -> int:
     p.add_argument("--byzantine-clients", type=int, default=1)
     p.add_argument("--bft-protection", action="store_true", default=True)
     p.add_argument("--no-bft-protection", dest="bft_protection", action="store_false")
+    p.add_argument("--no-bft-attacks", action="store_true",
+                   help="Allow vulnerable FedAvg/FedProx/SCAFFOLD/FedNova attack rows; Multi-Krum remains robust.")
+    p.add_argument("--secure-agg", action="store_true",
+                   help="Toy pairwise-masked secure aggregation for FedAvg (masks cancel; no secure robust aggregation).")
+    p.add_argument("--dp-sigma", type=float, default=0.0,
+                   help="Toy Gaussian update noise std added before aggregation; not a formal DP-SGD budget.")
+    p.add_argument("--adaptive-attack", action="store_true",
+                   help="Client 0 alternates label-flip/scale each round; BFT mode still depends on --no-bft-attacks.")
     p.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     p.add_argument("--threads", type=int, default=2)
     p.add_argument("--parallel", type=int, default=1)
@@ -128,6 +136,9 @@ def main() -> int:
                     "batch_size": args.batch_size,
                     "lr": args.lr,
                     "scaffold_corr_scale": args.scaffold_corr_scale,
+                    "secure_agg": bool(args.secure_agg),
+                    "dp_sigma": float(args.dp_sigma),
+                    "adaptive_attack": bool(args.adaptive_attack),
                     "weight_decay": args.weight_decay,
                     "seq_len": args.seq_len,
                     "d_model": args.d_model,
@@ -139,7 +150,8 @@ def main() -> int:
                     "label_flip_frac": args.label_flip_frac,
                     "scale": args.scale,
                     "byzantine_clients": args.byzantine_clients,
-                    "bft_protection": args.bft_protection or attack != "none" or method == "multi-krum",
+                    "bft_protection": ((args.bft_protection and not (args.no_bft_attacks and attack != "none"))
+                                      or method == "multi-krum"),
                     "device": args.device,
                     "threads": args.threads,
                 })
@@ -195,6 +207,10 @@ def main() -> int:
             "SCAFFOLD is a control-variate approximation; FedNova uses data-size weights.",
             "Multi-Krum is synchronous weight-space Krum with f=1; not a full BFT proof.",
             "With bft_protection on and a Byzantine attack, FedAvg/FedProx/SCAFFOLD/FedNova rows use Multi-Krum aggregation.",
+            "--no-bft-attacks makes non-Multi-Krum attack rows vulnerable (FedAvg/FedNova/FedProx/SCAFFOLD aggregation); Multi-Krum stays robust.",
+            "Secure aggregation is a toy pairwise-masked FedAvg test, not secure robust aggregation or a privacy proof.",
+            "DP is Gaussian update noise, not formal DP-SGD/privacy accounting.",
+            "Adaptive attack alternates label-flip/scale for client 0; Sybil is represented by multiple Byzantine clients (byzantine_clients), not fake identities.",
             "Results are for the stated 2.78M model, 3 clients, alpha=1.0, 10 rounds, 3 seeds only.",
         ],
         "configs": results,

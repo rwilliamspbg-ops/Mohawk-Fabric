@@ -250,13 +250,16 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
     drift_values: list[float] = []
     t_fed = time.time()
     for r in range(rounds):
+        round_attack = attack
+        if cfg.get("adaptive_attack") and attack != "none":
+            round_attack = "label-flip" if r % 2 == 0 else "scale"
         global_before = {k: v.detach().clone() for k, v in global_model.state_dict().items()}
         client_states: list[dict[str, torch.Tensor]] = []
         client_losses: list[dict[str, Any]] = []
         for c in range(clients):
             client_models[c].load_state_dict(global_model.state_dict())
             windows_c = client_windows[c]
-            if attack == "label-flip" and c == 0:
+            if round_attack == "label-flip" and c == 0:
                 windows_c = corrupt_labels(
                     windows_c, frac=float(cfg.get("label_flip_frac", 0.2)),
                     seed=seed * 100003 + r * 101 + c, vocab=tokenizer.vocab_size,
@@ -269,7 +272,7 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
                 corr_scale=float(cfg.get("scaffold_corr_scale", 0.003)),
             )
             state_c = {k: v.detach().clone() for k, v in client_models[c].state_dict().items()}
-            if attack == "scale" and c == 0:
+            if round_attack == "scale" and c == 0:
                 scale = float(cfg.get("scale", 5.0))
                 for k in state_c:
                     state_c[k] = global_before[k] + scale * (state_c[k] - global_before[k])
@@ -282,13 +285,19 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
         # Per-client losses are reported from the local train function below;
         # recompute the final client loss on its own shard for metrics.
         for c, cw in enumerate(client_windows):
-            if attack == "label-flip" and c == 0:
+            if round_attack == "label-flip" and c == 0:
                 cw = corrupt_labels(
                     cw, frac=float(cfg.get("label_flip_frac", 0.2)),
                     seed=seed * 100003 + r * 101 + c, vocab=tokenizer.vocab_size,
                 )
             m = base.evaluate(client_models[c], cw, int(cfg["batch_size"]), device, bytes_dev)
             client_losses[c]["loss"] = m["nats_per_token"]
+
+        dp_sigma = float(cfg.get("dp_sigma", 0.0))
+        if dp_sigma > 0:
+            for c in range(clients):
+                for k in client_states[c]:
+                    client_states[c][k] = client_states[c][k] + torch.randn_like(client_states[c][k]) * dp_sigma
 
         if algo_name == "scaffold" and client_cs is not None:
             # Update controls once per round, after all clients train. Updating
@@ -298,6 +307,28 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
                     client_cs[c][k] += global_before[k] - client_states[c][k]
             for k in global_c:  # type: ignore[index]
                 global_c[k] = torch.stack([client_cs[i][k] for i in range(clients)]).mean(dim=0)
+
+        if cfg.get("secure_agg"):
+            if effective_agg != "fedavg":
+                raise ValueError("secure_agg is only supported with FedAvg aggregation in this toy harness")
+            gen = torch.Generator().manual_seed(seed * 1000003 + r * 9176 + 17)
+            masks = [
+                {k: torch.zeros_like(v) for k, v in client_states[0].items()}
+                for _ in range(clients)
+            ]
+            for c in range(clients):
+                for d in range(c + 1, clients):
+                    for k in client_states[c]:
+                        m = torch.randn(
+                            client_states[c][k].shape,
+                            device=client_states[c][k].device,
+                            dtype=client_states[c][k].dtype,
+                        )
+                        masks[c][k] = masks[c][k] + m
+                        masks[d][k] = masks[d][k] - m
+            for c in range(clients):
+                for k in client_states[c]:
+                    client_states[c][k] = client_states[c][k] + masks[c][k]
 
         selected_idx: list[int] = []
         if effective_agg == "multi-krum":
