@@ -75,11 +75,16 @@ def git_info() -> dict:
             ["git", *args], cwd=HERE.parents[1], capture_output=True, text=True
         ).stdout.strip()
 
+    status = git("status", "--porcelain")
+    # Exclude this artifact's own rewrite from provenance: a regenerated benchmark
+    # should not make the measured commit look dirty just because it rewrote itself.
+    artifact = "experiments/fed_eval/results_p1_secagg/benchmark.json"
+    status = "\n".join(line for line in status.splitlines() if not line.endswith(artifact))
     return {
         "sha": git("rev-parse", "HEAD"),
         "branch": git("rev-parse", "--abbrev-ref", "HEAD"),
-        "dirty": bool(git("status", "--porcelain")),
-        "status_lines": git("status", "--porcelain").splitlines(),
+        "dirty": bool(status),
+        "status_lines": status.splitlines(),
     }
 
 
