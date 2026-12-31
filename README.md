@@ -115,6 +115,35 @@ Phase 2 details and caveats live in
 [docs/PHASE2_AUTHZ.md](docs/PHASE2_AUTHZ.md), and
 [docs/PHASE2_PARITY.md](docs/PHASE2_PARITY.md).
 
+### Fed-Eval harness (`experiments/fed_eval/`)
+
+This is a separate toy single-process FL/security harness, not the product FL
+Beta and not a production WAN/DP/aggregation deployment claim. Current harness
+status:
+
+- **P0** — CI gates, a bounded secure-vs-plain residual, and a single
+  `CLAIM_BOUNDARY.md`; no real SecAgg/formal DP.
+- **P1** — `--secagg-mode=native_secagg` single-process X25519/HKDF pairwise-mask
+  skeleton with abort-and-retry dropout; `toy` remains the baseline/default;
+  Flower SecAgg+ integration is blocked in `flwr` 1.47.0 and `flower_secagg`
+  raises.
+- **P2** — `--dp-mode=dp-sgd` real per-example clipped-sum DP-SGD with Poisson
+  sampling and integer-order sampled-Gaussian RDP; `update-noise` is
+  non-accounting; the 63-run matrix defaults to `none`.
+- **Phase 3** — Byzantine/Sybil matrix implemented and pushed (not merged):
+  separate `--byzantine-f` / `--sybil-identities` (Sybil = extra cloned
+  Byzantine IDs, not honest clients), FedAvg/Multi-Krum/Coordinate Median/
+  Trimmed Mean/FedNova registry, label-flip/scale/sign-flip/Gaussian/ALIE
+  attacks, and a 1,440-run/288-cell matrix with 0 failures. Toy single-process
+  only; no BFT/Sybil-resistance/production/WAN/DP guarantee.
+
+Details: [`experiments/fed_eval/README.md`](experiments/fed_eval/README.md),
+[P13_BYZANTINE_SYBIL.md](experiments/fed_eval/P13_BYZANTINE_SYBIL.md),
+[P10_DP_ACCOUNTANT_WAN.md](experiments/fed_eval/P10_DP_ACCOUNTANT_WAN.md),
+[P11_SECURE_AGGREGATION.md](experiments/fed_eval/P11_SECURE_AGGREGATION.md),
+[P2_DP_SGD.md](experiments/fed_eval/P2_DP_SGD.md), and
+[CLAIM_BOUNDARY.md](experiments/fed_eval/CLAIM_BOUNDARY.md).
+
 > **Rerun note.** Phase 2 (`make phase2`) and the FL Beta full real gate were
 > rerun 2026-12-29 on the environment described above (loopback CPU; the FL gate
 > uses `/tmp/flvenv312` and the CPU llama.cpp build). The Gateway, packaging,

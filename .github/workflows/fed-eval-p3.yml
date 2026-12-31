@@ -1,0 +1,91 @@
+name: fed-eval-p3
+
+on:
+  push:
+    paths:
+      - 'experiments/fed_eval/fed_eval.py'
+      - 'experiments/fed_eval/robust_aggregation.py'
+      - 'experiments/fed_eval/byz_attacks.py'
+      - 'experiments/fed_eval/run_byz_matrix.py'
+      - 'experiments/fed_eval/byz_matrix.json'
+      - 'experiments/fed_eval/plot_byz_matrix.py'
+      - 'experiments/fed_eval/run_fed_eval.py'
+      - 'experiments/fed_eval/tests/test_byz_matrix_p3.py'
+      - 'experiments/fed_eval/tests/fixtures/p0_default_tiny_expected.json'
+      - 'Makefile'
+      - '.github/workflows/fed-eval-p3.yml'
+  pull_request:
+    paths:
+      - 'experiments/fed_eval/fed_eval.py'
+      - 'experiments/fed_eval/robust_aggregation.py'
+      - 'experiments/fed_eval/byz_attacks.py'
+      - 'experiments/fed_eval/run_byz_matrix.py'
+      - 'experiments/fed_eval/byz_matrix.json'
+      - 'experiments/fed_eval/plot_byz_matrix.py'
+      - 'experiments/fed_eval/run_fed_eval.py'
+      - 'experiments/fed_eval/tests/test_byz_matrix_p3.py'
+      - 'experiments/fed_eval/tests/fixtures/p0_default_tiny_expected.json'
+      - 'Makefile'
+      - '.github/workflows/fed-eval-p3.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '0 4 * * 1'  # weekly slow full matrix
+
+permissions:
+  contents: read
+
+jobs:
+  fast:
+    name: Phase 3 fast tests + 12-config smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install CPU torch + pytest
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install pytest numpy
+      - name: Fast Phase 3 tests (attacks, Sybil, aggregators, 63 baseline, failures)
+        working-directory: experiments/fed_eval
+        run: python -m pytest -q tests/test_byz_matrix_p3.py
+      - name: Matrix runner smoke (12 configs) + plot
+        working-directory: experiments/fed_eval
+        run: |
+          python run_byz_matrix.py --preset smoke --max-configs 12 \
+            --outdir /tmp/byz_smoke --parallel 4 --quiet
+          python plot_byz_matrix.py \
+            --summary /tmp/byz_smoke/summary.csv --outdir /tmp/byz_smoke/plots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fed-eval-p3-smoke
+          path: /tmp/byz_smoke
+
+  slow:
+    name: Phase 3 full matrix (dispatch/weekly)
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install CPU torch + pytest
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install pytest numpy
+      - name: Full Byzantine/Sybil matrix (1,440 runs / 288 cells)
+        working-directory: experiments/fed_eval
+        run: |
+          python run_byz_matrix.py --preset full --outdir results_p3_byz --parallel 4
+          python plot_byz_matrix.py \
+            --summary results_p3_byz/summary.csv --outdir results_p3_byz/plots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fed-eval-p3-full
+          path: experiments/fed_eval/results_p3_byz

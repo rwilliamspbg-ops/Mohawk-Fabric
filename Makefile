@@ -5,13 +5,51 @@ FL_REAL_PYTHON ?= $(if $(wildcard .venv-fl/bin/python),.venv-fl/bin/python,$(if 
 FL_REAL_LLAMA_SRC ?= /home/ryan/.local/llama/src
 FL_LLAMA_COMMIT ?= 7f6ead1
 
-.PHONY: verify test build lint contract licenses fmt clean two-node failover authz parity phase2 fl-beta fl-beta-real fl-real-env fl-llama-build fl-real-env-check fl-beta-full helm-gateway-check
+.PHONY: verify test build lint contract licenses fmt clean two-node failover authz parity phase2 fl-beta fl-beta-real fl-real-env fl-llama-build fl-real-env-check fl-beta-full helm-gateway-check fed-eval-fast fed-eval-dp-fast fed-eval-p2 fed-eval-p3-fast fed-eval-p3
 
 verify: lint test contract licenses helm-gateway-check
 
 test:
 	cd control-plane && $(GO) test ./...
 	$(CARGO) test --workspace
+
+# Fast CPU gates for the toy fed_eval harness (Phase 0/1/2 fast). Requires torch+pytest;
+# does not run the full 63-run matrix, the DP 6-round utility, or any GPU/WAN job.
+fed-eval-dp-fast:
+	cd experiments/fed_eval && $(PY) -m pytest -q tests/test_dp_sgd_phase2.py -m "not slow"
+
+fed-eval-fast: fed-eval-dp-fast
+	cd experiments/fed_eval && $(PY) -m pytest -q \
+		tests/test_secure_agg.py \
+		tests/test_secure_agg_same_state_exact.py \
+		tests/test_secure_agg_deterministic.py \
+		tests/test_p0_security_wiring.py \
+		tests/test_secagg_native.py
+	cd experiments/fed_eval && $(PY) measure_secure_residual.py
+
+# Phase 1: native secure-aggregation tests are included above; this target also
+# regenerates the toy-vs-native benchmark artifact (CPU, tiny config, ~30s).
+# Requires `cryptography` for native_secagg (pip install cryptography).
+fed-eval-p1: fed-eval-fast
+	cd experiments/fed_eval && $(PY) bench_secagg_modes.py
+
+# Phase 2 DP slow/utility + benchmark (not part of the fast gate).
+fed-eval-p2: fed-eval-fast
+	cd experiments/fed_eval && $(PY) -m pytest -q tests/test_dp_sgd_phase2.py -m slow
+	cd experiments/fed_eval && $(PY) bench_dp_modes.py --outdir results_p2_dp_sgd
+
+# Phase 3 fast: Byzantine/Sybil unit tests + a 12-config runner smoke + plot.
+# Does not run the full 1,440-run matrix.
+fed-eval-p3-fast:
+	cd experiments/fed_eval && $(PY) -m pytest -q tests/test_byz_matrix_p3.py
+	cd experiments/fed_eval && $(PY) run_byz_matrix.py --preset smoke --max-configs 12 --outdir /tmp/fed_eval_p3_smoke --parallel 4 --quiet
+	cd experiments/fed_eval && $(PY) plot_byz_matrix.py --summary /tmp/fed_eval_p3_smoke/summary.csv --outdir /tmp/fed_eval_p3_smoke/plots
+
+# Phase 3 slow/full: 1,440-run matrix (2 n x 3 f x 2 Sybil x 4 aggregators x 6 attacks x 5 seeds),
+# then plots. Local CPU ~6 min with 12 workers; CI slow job uses 4. Not part of the fast gate.
+fed-eval-p3: fed-eval-p3-fast
+	cd experiments/fed_eval && $(PY) run_byz_matrix.py --preset full --outdir results_p3_byz --parallel 12
+	cd experiments/fed_eval && $(PY) plot_byz_matrix.py --summary results_p3_byz/summary.csv --outdir results_p3_byz/plots
 
 build:
 	$(CARGO) build --workspace

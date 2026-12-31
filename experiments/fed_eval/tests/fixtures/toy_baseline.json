@@ -1,0 +1,62 @@
+{
+  "meta": {
+    "description": "Deterministic tiny-config outputs of the pre-Phase-1 fed_eval.py (git HEAD) for the no-secure-aggregation and toy pairwise-mask paths.",
+    "source_commit": "2063206a35d513b517b7dcef096c7da10f0b3a1b",
+    "config": {
+      "seed": 42,
+      "alpha": 1.0,
+      "method": "fedavg",
+      "attack": "none",
+      "rounds": 3,
+      "clients": 5,
+      "central_epochs": 1,
+      "local_epochs": 1,
+      "batch_size": 16,
+      "lr": 0.01,
+      "weight_decay": 0.0,
+      "seq_len": 32,
+      "d_model": 32,
+      "n_layers": 1,
+      "n_heads": 2,
+      "ffn_dim": 64,
+      "dropout": 0.0,
+      "val_fraction": 0.1,
+      "threads": 1,
+      "device": "cpu",
+      "data_limit": 256,
+      "secure_agg": false,
+      "byzantine_clients": 0,
+      "label_flip_frac": 0.2,
+      "scale": 5.0,
+      "bft_protection": false,
+      "equal_clients": false
+    },
+    "note": "toy = original --secure-agg pairwise mask path. Compare floats exactly."
+  },
+  "none": {
+    "delta": -0.020744,
+    "fedavg_val": 3.1711234862987814,
+    "communication_mb": 0.843,
+    "client_drift_mean": 1.990501,
+    "client_drift_final": 1.651631,
+    "params": 11712,
+    "round_nats_per_token": [
+      3.4945228099823,
+      3.207860524837787,
+      3.1711234862987814
+    ]
+  },
+  "toy": {
+    "delta": -0.021337,
+    "fedavg_val": 3.170530080795288,
+    "communication_mb": 0.843,
+    "client_drift_mean": 94.162816,
+    "client_drift_final": 94.45813,
+    "params": 11712,
+    "round_nats_per_token": [
+      3.4945228099823,
+      3.2080361659710226,
+      3.170530080795288
+    ]
+  }
+}

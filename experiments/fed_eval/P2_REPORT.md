@@ -1,5 +1,10 @@
 # P2: SCAFFOLD learning-rate / round sweep
 
+> Status note: this is the earlier SCAFFOLD learning-rate/round sweep, not the
+> Phase 2 proper-DP work. Phase 2 DP-SGD is documented in `P2_DP_SGD.md`;
+> `PHASE_STATUS.md` now tracks Phase 2 as proper DP. Do not cite this SCAFFOLD
+> sweep as the Phase 2 DP result.
+
 Runs: RTX 4090 (`68977476`), 10 rounds unless noted, 3 clients, seeds 42/43, full data, attacks none.
 
 17 result directories / 68 configs completed; each completed directory has 4 configs (SCAFFOLD + FedAvg × 2 seeds) and 0 failures. High-lr 0.1 (α=1) and 0.3 (α=0/1) failed with NaN/divergence; lr=1e-4 cells were not completed in this pass. These failures are recorded, not silently dropped.
