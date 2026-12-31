@@ -130,9 +130,15 @@ status:
 - **P2** — `--dp-mode=dp-sgd` real per-example clipped-sum DP-SGD with Poisson
   sampling and integer-order sampled-Gaussian RDP; `update-noise` is
   non-accounting; the 63-run matrix defaults to `none`.
-- **Phase 3** — Byzantine/Sybil matrix: not started; the next work item.
+- **Phase 3** — Byzantine/Sybil matrix implemented and pushed (not merged):
+  separate `--byzantine-f` / `--sybil-identities` (Sybil = extra cloned
+  Byzantine IDs, not honest clients), FedAvg/Multi-Krum/Coordinate Median/
+  Trimmed Mean/FedNova registry, label-flip/scale/sign-flip/Gaussian/ALIE
+  attacks, and a 1,440-run/288-cell matrix with 0 failures. Toy single-process
+  only; no BFT/Sybil-resistance/production/WAN/DP guarantee.
 
 Details: [`experiments/fed_eval/README.md`](experiments/fed_eval/README.md),
+[P13_BYZANTINE_SYBIL.md](experiments/fed_eval/P13_BYZANTINE_SYBIL.md),
 [P10_DP_ACCOUNTANT_WAN.md](experiments/fed_eval/P10_DP_ACCOUNTANT_WAN.md),
 [P11_SECURE_AGGREGATION.md](experiments/fed_eval/P11_SECURE_AGGREGATION.md),
 [P2_DP_SGD.md](experiments/fed_eval/P2_DP_SGD.md), and
