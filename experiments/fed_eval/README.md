@@ -86,6 +86,51 @@ python measure_secure_residual.py
 
 The residual gate uses a fixed tiny config (3 clients, 3 rounds, `data_limit=256`, seeds 42/43/44) with a 2e-2 bound; measured max final 8.07e-3, max round 1.047e-2, round-1 0 on CPU torch 2.14.1+cpu. The residual includes RNG-stream divergence from mask generation, so it is not bitwise; the same-state test is the aggregation-level gate. The toy mask path pairs disjoint clients and leaves an odd-count last client unmasked.
 
+
+## Phase 1 — secure aggregation modes
+
+`--secagg-mode` selects the aggregation path end to end (single run in `fed_eval.py`,
+matrix in `run_fed_eval.py`):
+
+| mode | behavior | status |
+|---|---|---|
+| `none` | plaintext FedAvg; matrix default, preserves the 63-run baseline | existing |
+| `toy` | additive pairwise masks in one process (odd counts leave the last client unmasked; no dropout handling; RNG-stream divergence vs plain) | **baseline only, not secure aggregation** |
+| `native_secagg` | quantized uint32 pairwise masks with X25519/HKDF-derived keys, modular sum mod 2^32, abort-and-retry dropout, FedAvg only | **single-process protocol skeleton**, semi-honest assumptions only |
+| `flower_secagg` | raises `NotImplementedError`: Flower SecAgg+/SecAgg+ integration is blocked in `flwr` 1.47.0 (the `SecAggPlusWorkflow` is not wired into the public `ServerApp` API) | not implemented |
+
+Native mode matches the plaintext mean within `0.5/q_scale` (default `7.63e-6`)
+per element, with bitwise modular exactness (`mask_sum_is_zero_modulus`), and
+reports per-round attempts, live/dropped client ids, payload/handshake bytes, and
+the quantization error. Dropout is defined: before masks = exclude and average
+over the registered set; after masks = abort the round (no partial update) and
+retry with fresh keys; persistent failure raises `SecAggRoundError`. Toy mode
+rejects `--secagg-dropout-rate > 0` because its mask algebra requires all
+clients. See `P11_SECURE_AGGREGATION.md` for the threat model, tolerance
+definitions, limitations, and the benchmark metadata.
+
+```bash
+# single run: native skeleton (default for single runs is toy)
+python experiments/fed_eval/fed_eval.py --secagg-mode native_secagg   --rounds 3 --clients 5 --d-model 32 --n-layers 1 --n-heads 2 --ffn-dim 64   --seq-len 32 --data-limit 256 --out /tmp/native.json
+
+# matrix runner (default none preserves the 63-run baseline; toy is the baseline)
+python experiments/fed_eval/run_fed_eval.py --secagg-mode native_secagg   --methods fedavg --attacks none --seeds 42 --rounds 3 --clients 5   --central-epochs 1 --local-epochs 1 --d-model 32 --n-layers 1 --n-heads 2   --ffn-dim 64 --seq-len 32 --data-limit 256 --outdir /tmp/native_matrix
+
+# benchmark + tests
+python experiments/fed_eval/bench_secagg_modes.py
+python -m pytest -q experiments/fed_eval/tests/test_secagg_native.py
+make fed-eval-p1   # includes the fast pytest gates and regenerates the benchmark
+```
+
+Benchmark (fixed tiny config, CPU, seeds 42/43/44): native full-run deltas track
+plaintext to 0-2e-6, toy diverges by 6e-4-2.1e-3 (global RNG consumption by
+masks); native aggregation is ~40-65 ms/round vs ~0.8-1.1 ms toy on a 11.7k-param
+model (~30-50x, dominated by per-pair crypto at this tiny size). This is a
+controlled microbenchmark, not a product/performance claim. Artifact:
+`experiments/fed_eval/results_p1_secagg/benchmark.json`; report:
+`P11_SECURE_AGGREGATION.md`.
+
+
 ## Claim boundaries / limitations
 
 - Toy single-process simulation; clients are in-process, not separate network participants.

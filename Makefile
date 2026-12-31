@@ -20,8 +20,15 @@ fed-eval-fast:
 		tests/test_secure_agg.py \
 		tests/test_secure_agg_same_state_exact.py \
 		tests/test_secure_agg_deterministic.py \
-		tests/test_p0_security_wiring.py
-	$(PY) measure_secure_residual.py
+		tests/test_p0_security_wiring.py \
+		tests/test_secagg_native.py
+	cd experiments/fed_eval && $(PY) measure_secure_residual.py
+
+# Phase 1: native secure-aggregation tests are included above; this target also
+# regenerates the toy-vs-native benchmark artifact (CPU, tiny config, ~30s).
+# Requires `cryptography` for native_secagg (pip install cryptography).
+fed-eval-p1: fed-eval-fast
+	cd experiments/fed_eval && $(PY) bench_secagg_modes.py
 
 build:
 	$(CARGO) build --workspace

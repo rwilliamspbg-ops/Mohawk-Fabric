@@ -4,8 +4,10 @@ This is the single claim boundary for the toy FedAvg evaluation harness. It is
 linked from `P7_SECURE_DP_SYBIL.md`, `P8_SECURITY_WAN.md`, and
 `P10_DP_ACCOUNTANT_WAN.md`.
 
-Phase 0 adds tests, a CI gate, and a measured residual bound. It does **not**
-add real secure aggregation, DP-SGD/privacy accounting, new aggregators, or WAN
+Phase 0 adds tests, a CI gate, and a measured residual bound. Phase 1 adds a
+single-process native secure-aggregation **skeleton** (`--secagg-mode=native_secagg`)
+with exactness and dropout tests, plus a toy-vs-native benchmark. Neither adds
+production secure aggregation, DP-SGD/privacy accounting, new aggregators, or WAN
 protocol changes.
 
 ## What this harness is
@@ -25,14 +27,24 @@ fixed data; they are not product, deployment, convergence, or robustness claims.
 | Masks are non-vacuous; the toy construction pairs disjoint clients and leaves an odd-count last client unmasked | `tests/test_p0_security_wiring.py::test_secure_masks_are_non_vacuous`, `::test_toy_mask_pairs_only_and_leaves_last_client_unmasked` | same fast gate | Characterization of the toy path. The last client is not hidden for odd counts. |
 | Attacks apply to **every** Byzantine client | `tests/test_p0_security_wiring.py::test_attacks_apply_to_every_byzantine_client` (label-flip/scale × f=1/2/3, 5 clients, 2 rounds) | same fast gate | Harness wiring only. label-flip checks the exact per-(round, client) seed; scale checks that client's pre-aggregation update equals `global + scale*(local-global)`. No robustness guarantee. |
 | No-BFT matrix keeps non-Multi-Krum attack rows on FedAvg/FedNova while Multi-Krum stays robust | `tests/test_p0_security_wiring.py::test_no_bft_matrix_smoke` (5 methods × 3 attacks × 1 seed, 15 configs, 0 failures) | same fast gate | Runner smoke, not a security proof. |
+| Native skeleton: masked sum equals quantized plain sum mod 2^32 and the decoded mean matches the plaintext mean within `0.5/q_scale` (default `7.63e-6`) for 2/3/4/5/8 clients; transient post-mask dropout aborts and retries; persistent dropout raises `SecAggRoundError` | `tests/test_secagg_native.py`; `results_p1_secagg/benchmark.json` | Protocol logic/arithmetic only. Single process, semi-honest assumption, no malicious-client defense, no DP, no production SecAgg. Native aggregation overhead is ~40-65 ms/round vs ~0.8-1.1 ms toy on a tiny 11.7k-param model (fixed per-pair crypto cost). |
 | Bounded full-run secure-vs-plain residual on a fixed tiny config | `tests/test_p0_security_wiring.py::test_secure_vs_plain_full_run_residual_bounded` and `results_p0_secure_residual/residual.json` | `python experiments/fed_eval/measure_secure_residual.py` | Residual includes RNG-stream divergence from mask generation (see below). Bound 2e-2; measured max final 8.07e-3, max round 1.047e-2, round-1 0. Seeds 42/43/44, git `dd639dbc0b492818273eb4ffe71973df54ec9157`, CPU-only torch 2.14.1+cpu, Python 3.12.0, threads=1, `data_limit=256`, 3 clients, 3 rounds. Not bitwise and not a proof. |
 
 ## Not claimed — do not cite these as proven
 
-- **Secure aggregation.** The mask path is additive pairwise masks in one
+- **Secure aggregation (toy).** The mask path is additive pairwise masks in one
   process. There is no secure multiparty computation, secret sharing, key
   agreement, dropout handling, update verification, or privacy guarantee. For
   odd client counts the toy leaves the last client with an all-zero mask.
+- **Secure aggregation (native skeleton).** `native_secagg` implements pairwise
+  X25519-derived masks and modular uint32 addition in one process with
+  abort-and-retry dropout. It is a protocol skeleton, not a deployed SMPC/SecAgg
+  implementation: no real transport, no malicious-client defense, no
+  reconstruction, no coordinator-adversary demonstration, and no DP. Flower
+  SecAgg+/SecAgg+ integration was evaluated and is blocked (`flwr` 1.47.0 ships
+  `SecAggPlusWorkflow`/`secaggplus_mod` but does not wire the workflow into the
+  public `ServerApp` API), so `--secagg-mode=flower_secagg` raises
+  `NotImplementedError` instead of claiming integration.
 - **Differential privacy.** Gaussian update noise and the
   `--dp-epsilon` sigma derivation are a Gaussian-mechanism approximation for a
   clipped per-client update, with no clipping/sampling/privacy amplification or
@@ -73,8 +85,10 @@ python -m pytest -q \
   experiments/fed_eval/tests/test_secure_agg.py \
   experiments/fed_eval/tests/test_secure_agg_same_state_exact.py \
   experiments/fed_eval/tests/test_secure_agg_deterministic.py \
-  experiments/fed_eval/tests/test_p0_security_wiring.py
+  experiments/fed_eval/tests/test_p0_security_wiring.py \
+  experiments/fed_eval/tests/test_secagg_native.py
 python experiments/fed_eval/measure_secure_residual.py
+python experiments/fed_eval/bench_secagg_modes.py   # writes results_p1_secagg/benchmark.json
 ```
 
 Slow/full harness invariants (not part of the fast gate):

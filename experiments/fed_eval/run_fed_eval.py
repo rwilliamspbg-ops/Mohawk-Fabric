@@ -109,7 +109,15 @@ def main() -> int:
     p.add_argument("--no-bft-attacks", action="store_true",
                    help="Allow vulnerable FedAvg/FedProx/SCAFFOLD/FedNova attack rows; Multi-Krum remains robust.")
     p.add_argument("--secure-agg", action="store_true",
-                   help="Toy pairwise-masked secure aggregation for FedAvg (masks cancel; no secure robust aggregation).")
+                   help="Deprecated alias for --secagg-mode=toy (pairwise masks; no secure robust aggregation).")
+    p.add_argument("--secagg-mode", choices=["none", "toy", "native_secagg"], default="none",
+                   help="Secure aggregation mode. 'none' (default) preserves the 63-run baseline; "
+                        "'toy' is the pairwise-mask baseline; 'native_secagg' is the single-process "
+                        "protocol skeleton (FedAvg only, abort-and-retry dropout, no malicious-client defense).")
+    p.add_argument("--secagg-dropout-rate", type=float, default=0.0,
+                   help="Per-client per-attempt mid-round dropout rate for native_secagg (0 disables).")
+    p.add_argument("--secagg-max-attempts", type=int, default=5,
+                   help="Abort-and-retry budget for native_secagg rounds.")
     p.add_argument("--dp-sigma", type=float, default=0.0,
                    help="Toy Gaussian update noise std added before aggregation; not a formal DP-SGD budget.")
     p.add_argument("--adaptive-attack", action="store_true",
@@ -153,6 +161,9 @@ def main() -> int:
                     "lr": args.lr,
                     "scaffold_corr_scale": args.scaffold_corr_scale,
                     "secure_agg": bool(args.secure_agg),
+                    "secagg_mode": args.secagg_mode,
+                    "secagg_dropout_rate": float(args.secagg_dropout_rate),
+                    "secagg_max_attempts": int(args.secagg_max_attempts),
                     "dp_sigma": float(args.dp_sigma),
                     "adaptive_attack": bool(args.adaptive_attack),
                     "sybil_clients": int(args.sybil_clients),
@@ -179,6 +190,9 @@ def main() -> int:
                     "device": args.device,
                     "threads": args.threads,
                 })
+
+    if args.secure_agg and args.secagg_mode == "none":
+        args.secagg_mode = "toy"
 
     args.outdir.mkdir(parents=True, exist_ok=True)
     print(f"[fed-eval] {len(configs)} configs -> {args.outdir}", flush=True)
@@ -232,7 +246,7 @@ def main() -> int:
             "Multi-Krum is synchronous weight-space Krum with f=1; not a full BFT proof.",
             "With bft_protection on and a Byzantine attack, FedAvg/FedProx/SCAFFOLD/FedNova rows use Multi-Krum aggregation.",
             "--no-bft-attacks makes non-Multi-Krum attack rows vulnerable (FedAvg/FedNova/FedProx/SCAFFOLD aggregation); Multi-Krum stays robust.",
-            "Secure aggregation is a toy pairwise-masked FedAvg test, not secure robust aggregation or a privacy proof.",
+            "Secure aggregation: --secagg-mode=none (default) or toy is the toy pairwise-masked FedAvg baseline, not secure robust aggregation or a privacy proof; native_secagg is a single-process protocol skeleton with abort-and-retry dropout and no malicious-client defense.",
             "DP is Gaussian update noise, not formal DP-SGD/privacy accounting.",
             "Adaptive attack alternates label-flip/scale for all Byzantine clients; Sybil duplicates client 0's shard on fake identities and includes them in the Byzantine set.",
             "DP epsilon derivation is a Gaussian-mechanism approximation for a clipped per-client update, not full DP-SGD/privacy amplification.",

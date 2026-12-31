@@ -356,40 +356,146 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
             for k in global_c:  # type: ignore[index]
                 global_c[k] = torch.stack([client_cs[i][k] for i in range(clients)]).mean(dim=0)
 
-        if cfg.get("secure_agg"):
-            if effective_agg != "fedavg":
-                raise ValueError("secure_agg is only supported with FedAvg aggregation in this toy harness")
-            masks = secure_agg_masks(client_states, seed, r)
-            for c in range(clients):
-                for k in client_states[c]:
-                    client_states[c][k] = client_states[c][k] + masks[c][k]
-
         wan_latency = float(cfg.get("wan_latency_ms", 0.0)) / 1000.0
         wan_bw = float(cfg.get("wan_bandwidth_mbps", 0.0))
         wan_loss = float(cfg.get("wan_loss", 0.0))
+        secagg_mode = str(
+            cfg.get("secagg_mode") or ("toy" if cfg.get("secure_agg") else "none")
+        )
+        if secagg_mode == "flower_secagg":
+            raise NotImplementedError(
+                "flower_secagg is not implemented: flwr 1.47.0 provides "
+                "SecAggPlusWorkflow/secaggplus_mod but does not wire the workflow "
+                "into the public ServerApp API (see P11_SECURE_AGGREGATION.md). "
+                "Use native_secagg or toy."
+            )
+        native_mode = secagg_mode == "native_secagg"
+        aggregated: dict[str, torch.Tensor] | None = None
+        secagg_stats: dict[str, Any] = (
+            {"mode": secagg_mode} if secagg_mode != "none" else {}
+        )
+        delay = 0.0
         active = list(range(clients))
-        if wan_loss > 0:
+
+        if native_mode and wan_loss > 0:
+            # WAN-excluded clients never register in native mode: they are dropped
+            # before any mask exists, so the aggregate is the plaintext mean over
+            # the clients that complete the round.
             active = [c for c in range(clients) if torch.rand(()) >= wan_loss]
             if not active:
                 active = [int(torch.randint(0, clients, (1,)).item())]
-        if wan_latency > 0 or wan_bw > 0:
-            bytes_total = sum(
-                client_states[c][k].numel() * client_states[c][k].element_size()
-                for c in active for k in client_states[c]
-            )
-            delay = wan_latency + (bytes_total * 8.0 / (wan_bw * 1e6) if wan_bw > 0 else 0.0)
-            if delay > 0:
-                time.sleep(delay)
+
+        if secagg_mode != "none":
+            if effective_agg != "fedavg":
+                raise ValueError(
+                    f"secure aggregation (mode={secagg_mode}) is only supported "
+                    "with FedAvg aggregation in this toy harness"
+                )
+            if native_mode:
+                from secagg_native import native_secagg_aggregate
+
+                dropout_rate = float(cfg.get("secagg_dropout_rate", 0.0))
+                max_attempts = int(cfg.get("secagg_max_attempts", 5))
+
+                def dropout_fn(round_id: int, attempt: int, live: list[int]) -> set[int]:
+                    if dropout_rate <= 0:
+                        return set()
+                    rng = random.Random(f"{seed}:{round_id}:{attempt}")
+                    drop = {c for c in live if rng.random() < dropout_rate}
+                    if len(drop) == len(live):
+                        # Keep the attempt budget usable: one survivor remains.
+                        drop = {live[0]}
+                    return drop
+
+                drop_before = [c for c in range(clients) if c not in set(active)]
+                result = native_secagg_aggregate(
+                    [client_states[c] for c in range(clients)],
+                    round_id=r,
+                    drop_before_masks=drop_before,
+                    dropout_fn=dropout_fn if dropout_rate > 0 else None,
+                    max_attempts=max_attempts,
+                    verify=True,
+                )
+                aggregated = result.aggregate
+                active = list(result.live_ids)
+                secagg_stats.update(
+                    {
+                        "attempts": result.attempts,
+                        "live_ids": list(result.live_ids),
+                        "dropped_before_masks": list(result.dropped_before_masks),
+                        "dropped_after_masks": list(result.dropped_after_masks),
+                        "bytes_payload": result.bytes_payload,
+                        "bytes_handshake": result.bytes_handshake,
+                        "mask_sum_is_zero_modulus": result.mask_sum_is_zero_modulus,
+                        "verified_against_plaintext": result.verified_against_plaintext,
+                        "quantization_max_abs_error": result.quantization_max_abs_error,
+                        "elapsed_seconds": round(result.elapsed_seconds, 6),
+                        "protocol": result.metadata.get("protocol"),
+                    }
+                )
+            else:
+                if float(cfg.get("secagg_dropout_rate", 0.0)) > 0:
+                    raise ValueError(
+                        "toy mode has no mid-round dropout handling; use "
+                        "--secagg-mode=native_secagg for abort-and-retry dropout"
+                    )
+                t0 = time.perf_counter()
+                masks = secure_agg_masks(client_states, seed, r)
+                for c in range(clients):
+                    for k in client_states[c]:
+                        client_states[c][k] = client_states[c][k] + masks[c][k]
+                secagg_stats.update(
+                    {
+                        "elapsed_seconds": round(time.perf_counter() - t0, 6),
+                        "attempts": 1,
+                        "live_ids": list(active),
+                        "dropped_before_masks": [],
+                        "dropped_after_masks": [],
+                        "bytes_payload": sum(
+                            client_states[c][k].numel() * client_states[c][k].element_size()
+                            for c in active
+                            for k in client_states[c]
+                        ),
+                        "bytes_handshake": 0,
+                    }
+                )
+
+        if not native_mode:
+            # Existing ordering: toy masks are applied before WAN loss, so the
+            # default toy path keeps its exact RNG stream and results.
+            if wan_loss > 0:
+                active = [c for c in range(clients) if torch.rand(()) >= wan_loss]
+                if not active:
+                    active = [int(torch.randint(0, clients, (1,)).item())]
+            if wan_latency > 0 or wan_bw > 0:
+                bytes_total = sum(
+                    client_states[c][k].numel() * client_states[c][k].element_size()
+                    for c in active for k in client_states[c]
+                )
+                delay = wan_latency + (bytes_total * 8.0 / (wan_bw * 1e6) if wan_bw > 0 else 0.0)
+                if delay > 0:
+                    time.sleep(delay)
+        else:
+            if wan_latency > 0 or wan_bw > 0:
+                bytes_total = sum(
+                    v.numel() * v.element_size() for v in aggregated.values()
+                ) + int(secagg_stats.get("bytes_handshake", 0))
+                delay = wan_latency + (bytes_total * 8.0 / (wan_bw * 1e6) if wan_bw > 0 else 0.0)
+                if delay > 0:
+                    time.sleep(delay)
 
         selected_idx: list[int] = []
-        if effective_agg == "multi-krum":
-            selected_idx = multi_krum_select([client_states[c] for c in active], f=min(byz_f, len(active) - 1))
-            weights = [1.0 / len(selected_idx) if c in selected_idx else 0.0 for c in active]
-        elif effective_agg == "fednova":
-            weights = [len(client_windows[c]) / len(train_w) for c in active]
+        if aggregated is not None:
+            avg = aggregated
         else:
-            weights = [1.0 / len(active)] * len(active)
-        avg = average_states([client_states[c] for c in active], weights)
+            if effective_agg == "multi-krum":
+                selected_idx = multi_krum_select([client_states[c] for c in active], f=min(byz_f, len(active) - 1))
+                weights = [1.0 / len(selected_idx) if c in selected_idx else 0.0 for c in active]
+            elif effective_agg == "fednova":
+                weights = [len(client_windows[c]) / len(train_w) for c in active]
+            else:
+                weights = [1.0 / len(active)] * len(active)
+            avg = average_states([client_states[c] for c in active], weights)
         global_model.load_state_dict(avg)
         val = base.evaluate(global_model, val_w, int(cfg["batch_size"]), device, bytes_dev)
         drift = sum(state_distance(global_before, client_states[c]) for c in active) / max(1, len(active))
@@ -400,6 +506,12 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
             "multi_krum_selected": selected_idx,
             "wan_active_clients": active,
             "wan_delay_seconds": round(delay, 6) if (wan_latency > 0 or wan_bw > 0) else 0.0,
+            "secagg": secagg_stats,
+            "secagg_bytes_total": int(
+                secagg_stats.get("bytes_payload", 0)
+                + secagg_stats.get("bytes_handshake", 0)
+                + sum(v.numel() for v in client_states[0].values()) * 4
+            ),
         })
         print(
             f"  seed={seed} {algo_name} {attack} round {r+1}/{rounds} "
@@ -410,7 +522,10 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
     fed_val = base.evaluate(global_model, val_w, int(cfg["batch_size"]), device, bytes_dev)
     elapsed = time.time() - t0
     params = sum(p.numel() for p in global_model.parameters())
-    comm_mb = params * 4 * (clients + 1) * rounds / 1e6
+    if secagg_stats.get("mode") == "native_secagg":
+        comm_mb = sum(int(m.get("secagg_bytes_total", 0)) for m in round_metrics) / 1e6
+    else:
+        comm_mb = params * 4 * (clients + 1) * rounds / 1e6
     return {
         "config": {
             **cfg,
@@ -423,6 +538,9 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
             "bft_protection": bool(bft_requested),
             "byzantine_clients": byz_f,
             "sybil_clients": sybil_n,
+            "secagg_mode": secagg_mode,
+            "secagg_dropout_rate": float(cfg.get("secagg_dropout_rate", 0.0)),
+            "secagg_max_attempts": int(cfg.get("secagg_max_attempts", 5)),
         },
         "wan_active_clients": active,
         "wan_delay_seconds": round(delay, 6) if (wan_latency > 0 or wan_bw > 0) else 0.0,
@@ -445,6 +563,8 @@ def run_config(cfg: dict[str, Any]) -> dict[str, Any]:
             "No secure aggregation, differential privacy, or robustness guarantees.",
             "SCAFFOLD is a control-variate approximation; FedNova uses data-size weights.",
             "Multi-Krum is synchronous weight-space Krum with f=1; not a full BFT proof.",
+            "Native secure aggregation is a single-process protocol skeleton: "
+            "abort-and-retry dropout, no malicious-client defense, no DP.",
         ],
     }
 
@@ -479,6 +599,20 @@ def main() -> int:
     p.add_argument("--bft-protection", action="store_true")
     p.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     p.add_argument("--threads", type=int, default=1)
+    p.add_argument(
+        "--secagg-mode",
+        choices=["none", "toy", "native_secagg", "flower_secagg"],
+        default="toy",
+        help="Secure aggregation path for single runs: toy (default; pairwise-mask "
+             "baseline), native_secagg (single-process protocol skeleton; FedAvg only, "
+             "abort-and-retry dropout), none (no masking), or flower_secagg "
+             "(not implemented; raises). The matrix runner defaults to none to preserve "
+             "the 63-run baseline.",
+    )
+    p.add_argument("--secagg-dropout-rate", type=float, default=0.0,
+                   help="Per-client per-attempt mid-round dropout rate for native_secagg.")
+    p.add_argument("--secagg-max-attempts", type=int, default=5,
+                   help="Abort-and-retry budget for native_secagg rounds.")
     p.add_argument("--out", type=Path, default=None)
     args = p.parse_args()
     cfg = vars(args)

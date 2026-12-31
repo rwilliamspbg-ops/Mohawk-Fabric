@@ -5,7 +5,7 @@ Living checklist for the improvement roadmap. Phase 0 is verified locally; later
 | Phase | Status | Notes / gates |
 |---|---|---|
 | 0 — Harden claims (CI + residuals) | **Complete and pushed** | 22 fast tests pass (Python 3.12 and 3.14); WAN link tests 3/3; slow P0 invariants 7 pass; residual max final 8.07e-3, max round 1.047e-2, round-1 0, bound 2e-2, pass; `CLAIM_BOUNDARY.md`; `fed-eval-p0.yml`; `make fed-eval-fast`. The WAN test import path was fixed for repo-root collection. |
-| 1 — Real Secure Aggregation | Not started | Toy pairwise mask path remains a baseline only. Need `toy \| flower_secagg \| native_secagg`, plaintext-match, dropout, threat model, time/bytes comparison. |
+| 1 — Real Secure Aggregation | **Implemented (skeleton)** | `--secagg-mode=none\|toy\|native_secagg` (+ `flower_secagg` raises). Native path: quantized uint32 pairwise masks (X25519/HKDF), modular sum mod 2^32, abort-and-retry dropout, FedAvg only. Tests: 22 in `tests/test_secagg_native.py` (exactness 2/3/4/5/8 clients, dropout before/after masks, persistent-dropout error, int32 boundary, unsafe q_max/client-count rejection, clipping, non-float buffers, toy/none fixture pins). Benchmark: `bench_secagg_modes.py` → `results_p1_secagg/benchmark.json` (native matches plaintext to 0–2e-6 delta; toy full-run diverges by 6e-4–2.1e-3 from RNG-stream divergence; native ~43–66 ms/round vs ~0.8–1.8 ms toy). Threat model in `P11_SECURE_AGGREGATION.md`: skeleton, single process, semi-honest only, no malicious-client defense/DP; Flower SecAgg+ integration blocked in flwr 1.47.0 (workflow not wired into public `ServerApp`), so `flower_secagg` raises instead of claiming. NOT production SecAgg. |
 | 2 — Proper DP | Not started | Current update noise is non-accounting. Need client-side DP-SGD, sampling-aware RDP/PLD accountant, flags, epsilon-utility tables. |
 | 3 — Byzantine / Sybil matrix | Not started | Multi-Krum/label-flip/scale/adaptive exist; need coordinate median/trimmed mean, sign-flip/Gaussian/adaptive, separate `--byzantine-f` vs `--sybil-identities`, n/f grids, ≥5 seeds, CSV/plots. |
 | 4 — Networking realism | Partial | Application-level latency/loss and retransmission exist for `wan_fl.py` / `cross_wan_onstart.py`; real 3-client Korea–Bulgaria clean run exists. Need p50/p95 latency, active clients, abort rate, time-to-target, real TCP dropout/rate limit, multi-host run docs. |
@@ -28,9 +28,15 @@ python -m pytest -q \
   experiments/fed_eval/tests/test_secure_agg.py \
   experiments/fed_eval/tests/test_secure_agg_same_state_exact.py \
   experiments/fed_eval/tests/test_secure_agg_deterministic.py \
-  experiments/fed_eval/tests/test_p0_security_wiring.py
+  experiments/fed_eval/tests/test_p0_security_wiring.py \
+  experiments/fed_eval/tests/test_secagg_native.py
 python experiments/fed_eval/measure_secure_residual.py
+python experiments/fed_eval/bench_secagg_modes.py   # writes results_p1_secagg/benchmark.json
 ```
+
+`make fed-eval-fast` runs the pytest gates (including `test_secagg_native.py`);
+`make fed-eval-p1` adds the benchmark. Native mode requires `cryptography`
+(`pip install cryptography`).
 
 WAN message-layer tests (from repo root):
 

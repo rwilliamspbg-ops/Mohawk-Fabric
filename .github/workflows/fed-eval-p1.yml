@@ -1,0 +1,51 @@
+name: fed-eval-p1
+
+# Fast CPU gates for Phase 1 (native secure-aggregation skeleton + toy baseline).
+# Does not run the full 63-run matrix or any GPU/WAN job.
+#
+# Native mode is a single-process protocol skeleton: these gates check arithmetic,
+# exactness, and dropout abort/retry semantics - not security against a network
+# adversary or malicious clients.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  fast-gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install CPU torch, pytest, and cryptography
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python3 -m pip install pytest cryptography
+
+      - name: Fast P0/P1 gates (CPU, tiny models)
+        run: |
+          python -m pytest -q \
+            experiments/fed_eval/tests/test_secure_agg.py \
+            experiments/fed_eval/tests/test_secure_agg_same_state_exact.py \
+            experiments/fed_eval/tests/test_secure_agg_deterministic.py \
+            experiments/fed_eval/tests/test_p0_security_wiring.py \
+            experiments/fed_eval/tests/test_secagg_native.py
+
+      - name: Run toy vs native benchmark (fixed tiny config)
+        run: python experiments/fed_eval/bench_secagg_modes.py
+
+      - name: Upload Phase 1 benchmark artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fed-eval-p1-benchmark
+          path: experiments/fed_eval/results_p1_secagg/benchmark.json
+          if-no-files-found: warn
