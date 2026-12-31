@@ -1,6 +1,6 @@
 # P2 — Proper DP-SGD in `experiments/fed_eval` (toy harness)
 
-Status: **implemented and locally verified, not pushed, and not part of the
+Status: **implemented, locally verified, and pushed**, and not part of the
 63-run matrix** (the matrix runner defaults to `dp-mode=none` when no DP flags are given; legacy DP flags without `--dp-mode` select `update-noise`). This is Phase 2
 "proper DP" only: client-side per-example clipping, Gaussian noise on the
 clipped sum, and a sampling-aware RDP accountant. No Byzantine aggregator,
@@ -239,11 +239,11 @@ flags the matrix CSV keeps the old header, and with a DP row it adds
 
 ## Provenance / limits
 
-- Git: `dde48cb0168dafc1aecf8a19be88d32fdf86267e` on branch
-  `experiment/fed-eval-secure-dp-sybil`; worktree **dirty** at measurement
-  (the Phase 2 changes are uncommitted; not pushed).
+- Git: `9aef139989577276037944965814ec130a798433` on branch
+  `experiment/fed-eval-secure-dp-sybil`; working tree clean at benchmark
+  measurement (Phase 2 code committed; benchmark artifact committed separately).
 - Hardware: Windows 11, AMD64 Family 26 Model 96 (Ryzen AI 7 350 class),
-  CPU-only, torch 2.14.1+cpu, Python 3.14.8, threads 1.
+  CPU-only, torch 2.14.1+cpu, Python 3.12.0, threads 1.
 - Seeds: 42 (benchmark/tests); matrix default none uses the existing 42/43/44.
 - Toy single-process simulation; no product FL/WAN/security/DP deployment claim.
 - DP limits: mechanism-level integer-order RDP under Poisson sampling,

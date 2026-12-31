@@ -141,11 +141,11 @@ artifact). `make fed-eval-fast` is the local equivalent.
 - Benchmark: `experiments/fed_eval/results_p2_dp_sgd/mode_matrix.json` and
   `epsilon_table.csv` (7 modes: none, update-noise sigma 0.5, dp-sgd sigma
   1.0/0.5/epsilon 3.0, and dp-sgd sigma 1.0 with toy/native SecAgg).
-- Git: `dde48cb0168dafc1aecf8a19be88d32fdf86267e` on branch
-  `experiment/fed-eval-secure-dp-sybil`; worktree **dirty** at measurement
-  (Phase 2 changes uncommitted, not pushed).
+- Git: `9aef139989577276037944965814ec130a798433` on branch
+  `experiment/fed-eval-secure-dp-sybil`; working tree clean at benchmark
+  measurement.
 - Hardware: Windows 11, AMD64 Family 26 Model 96 (Ryzen AI 7 350 class),
-  CPU-only, torch 2.14.1+cpu, Python 3.14.8, threads 1.
+  CPU-only, torch 2.14.1+cpu, Python 3.12.0, threads 1.
 - Seeds/config: seed 42; 3 clients, 6 rounds, `data_limit=256`, batch 16,
   small `TinyCausalLM` (d_model 32, 1 layer, 2 heads, ffn 64, seq_len 32),
   lr 0.01, wd 0, central/local epochs 1, threads 1, CPU; dp-sgd rows use
