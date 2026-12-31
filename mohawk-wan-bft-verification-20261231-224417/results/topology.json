@@ -1,0 +1,58 @@
+{
+  "matrix": {
+    "aggregators": [
+      "fedavg",
+      "multi-krum",
+      "coordinate-median",
+      "trimmed-mean"
+    ],
+    "attacks": [
+      "none",
+      "label-flip",
+      "scale",
+      "sign-flip",
+      "gaussian",
+      "alie"
+    ],
+    "f_values": [
+      1,
+      2
+    ],
+    "seeds": [
+      42,
+      43,
+      44
+    ],
+    "sybil_values": [
+      0,
+      2
+    ]
+  },
+  "model": {
+    "batch": 32,
+    "dim": 32,
+    "eval_samples": 512,
+    "hidden": 64,
+    "local_steps": 3,
+    "lr": 0.01,
+    "samples": 256,
+    "type": "2-layer MLP"
+  },
+  "network": {
+    "ack_timeout": 2.0,
+    "latency_ms": 30.0,
+    "loss_prob": 0.01,
+    "max_retries": 100,
+    "mechanism": "stop-and-wait application frame/ACK with retries (wan_netem.Link)",
+    "transport": "TCP loopback"
+  },
+  "note": "Controlled multi-node WAN approximation on one host; not a multi-region or production BFT study.",
+  "processes": {
+    "clients": 8,
+    "coordinator": 1,
+    "total": 9
+  },
+  "rounds": 3,
+  "schema": "fed-eval-wan-bft-matrix/1",
+  "topology": "one primary host; 9 processes: 1 coordinator + 8 clients; real TCP 127.0.0.1; application-level Link"
+}
