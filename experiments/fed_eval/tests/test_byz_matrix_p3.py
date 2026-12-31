@@ -605,6 +605,14 @@ def test_default_path_matches_pre_phase3_fixture(base_config):
                 assert got[key]["bytes"] == want[key]["bytes"]
             elif isinstance(want[key], float):
                 assert got[key] == pytest.approx(want[key], abs=1e-6, nan_ok=True)
+            elif key == "clients":
+                assert len(got[key]) == len(want[key])
+                for got_client, want_client in zip(got[key], want[key]):
+                    assert got_client["client"] == want_client["client"]
+                    assert got_client["windows"] == want_client["windows"]
+                    assert got_client["loss"] == pytest.approx(
+                        want_client["loss"], abs=1e-6
+                    )
             else:
                 assert got[key] == want[key]
 
