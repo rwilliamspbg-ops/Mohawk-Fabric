@@ -25,7 +25,7 @@ fixed data; they are not product, deployment, convergence, or robustness claims.
 | Masks are non-vacuous; the toy construction pairs disjoint clients and leaves an odd-count last client unmasked | `tests/test_p0_security_wiring.py::test_secure_masks_are_non_vacuous`, `::test_toy_mask_pairs_only_and_leaves_last_client_unmasked` | same fast gate | Characterization of the toy path. The last client is not hidden for odd counts. |
 | Attacks apply to **every** Byzantine client | `tests/test_p0_security_wiring.py::test_attacks_apply_to_every_byzantine_client` (label-flip/scale × f=1/2/3, 5 clients, 2 rounds) | same fast gate | Harness wiring only. label-flip checks the exact per-(round, client) seed; scale checks that client's pre-aggregation update equals `global + scale*(local-global)`. No robustness guarantee. |
 | No-BFT matrix keeps non-Multi-Krum attack rows on FedAvg/FedNova while Multi-Krum stays robust | `tests/test_p0_security_wiring.py::test_no_bft_matrix_smoke` (5 methods × 3 attacks × 1 seed, 15 configs, 0 failures) | same fast gate | Runner smoke, not a security proof. |
-| Bounded full-run secure-vs-plain residual on a fixed tiny config | `tests/test_p0_security_wiring.py::test_secure_vs_plain_full_run_residual_bounded` and `results_p0_secure_residual/residual.json` | `python experiments/fed_eval/measure_secure_residual.py` | Residual includes RNG-stream divergence from mask generation (see below). Bound 2e-2; measured max final 8.07e-3, max round 1.047e-2, round-1 0. Seeds 42/43/44, git `131d1aa0ab5cf9324220634e3782d08b01be76c8`, CPU-only torch 2.14.1+cpu, Python 3.12.0, threads=1, `data_limit=256`, 3 clients, 3 rounds. Not bitwise and not a proof. |
+| Bounded full-run secure-vs-plain residual on a fixed tiny config | `tests/test_p0_security_wiring.py::test_secure_vs_plain_full_run_residual_bounded` and `results_p0_secure_residual/residual.json` | `python experiments/fed_eval/measure_secure_residual.py` | Residual includes RNG-stream divergence from mask generation (see below). Bound 2e-2; measured max final 8.07e-3, max round 1.047e-2, round-1 0. Seeds 42/43/44, git `dd639dbc0b492818273eb4ffe71973df54ec9157`, CPU-only torch 2.14.1+cpu, Python 3.12.0, threads=1, `data_limit=256`, 3 clients, 3 rounds. Not bitwise and not a proof. |
 
 ## Not claimed — do not cite these as proven
 
@@ -90,9 +90,8 @@ artifact). `make fed-eval-fast` is the local equivalent.
 ## Reproduction metadata for the residual artifact
 
 - Seeds: 42, 43, 44.
-- Git: `131d1aa0ab5cf9324220634e3782d08b01be76c8` on branch
-  `experiment/fed-eval-secure-dp-sybil`; working tree dirty at measurement
-  (Phase 0 edits uncommitted).
+- Git: `dd639dbc0b492818273eb4ffe71973df54ec9157` on branch
+  `experiment/fed-eval-secure-dp-sybil`; working tree clean at measurement.
 - Hardware: Windows 11, AMD64 family 26 model 96 (Ryzen AI 7 350 class),
   torch 2.14.1+cpu, Python 3.12.0, `threads=1`, CPU-only, no CUDA.
 - Fixed config: 3 clients, 3 rounds, `data_limit=256`, `d_model=32`,
