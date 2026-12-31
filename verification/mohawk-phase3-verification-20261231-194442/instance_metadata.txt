@@ -1,0 +1,49 @@
+Instance metadata — Mohawk-Fabric Phase 3 Vast.ai verification (2026-12-31 UTC)
+================================================================================
+
+Offer ID: 66107317
+  GPU: RTX 4060 Ti
+  VRAM: 16380 MiB (16 GB)
+  Offer vCPUs: 64
+  Offer disk: 311.2 GB
+  Offer CUDA max: 12.8
+  Offer OS: Ubuntu 22.04
+  Offer price: $0.088981/hour (on-demand)
+  Reliability: 0.9968
+  Location: China, CN
+  VM deverified: no
+
+Instance ID: 69245722
+  Label: phase3-verification2
+  Status at capture: running
+  Allocated vCPUs: 16
+  Allocated RAM: 96.4 GB
+  Disk: 40 GB
+  GPU: RTX 4060 Ti (16 GB)
+  Docker image: pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime
+  Host driver: 570.169
+  Python: 3.11.11
+  torch: 2.6.0+cu124
+  SSH: ssh8.vast.ai:28886 (throwaway ed25519 key, now deleted)
+  Charge rate at capture: $0.1052/hour
+  Age at capture: ~0.29 h; uptime ~16.4 min
+  GPU utilization: 0.0 (CPU toy harness; GPU available, not used for matrix compute)
+
+First instance: 69244200
+  Image: pytorch/pytorch:latest
+  Status: stalled in "loading" ~10 minutes; destroyed before any test
+  Invoice: $0.007 (disk only: 0.253 h at $0.028/h)
+
+Final invoice for this run:
+  69245722: $0.031
+    gpu: $0.025 (0.294 h at $0.087/h)
+    disk: $0.006 (0.311 h at $0.019/h)
+  69244200: $0.007 (disk only)
+  Total: $0.038
+  Budget: $10.00; remaining ~$9.962; 0 instances remain; 0 SSH keys from this run remain.
+
+Commands / artifacts:
+  pytest -q P0/P1/P2/P3 fast tests (78 passed, 2 deselected)
+  run_byz_matrix.py --preset full --parallel 12 (1440/1440, 288/288, 0 failures, 216.5 s)
+  bench_dp_modes.py --rounds 6 --data-limit 256 (7/7 modes)
+  bench_secagg_modes.py / measure_secure_residual.py (native SecAgg and residual pass)

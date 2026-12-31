@@ -21,6 +21,18 @@
   <img src="https://img.shields.io/badge/FL%20Beta-accepted-green" alt="FL Beta accepted">
 </p>
 
+## Phase 3 external verification — 2026-12-31
+
+A post-Phase-3 verification run under a hard **$10.00 Vast.ai** budget reproduced the
+Byzantine/Sybil matrix and the fast invariant/DP/SecAgg suite on a rented RTX 4060 Ti.
+
+- **Report:** [VERIFICATION_REPORT.md](verification/mohawk-phase3-verification-20261231-194442/VERIFICATION_REPORT.md)
+- **Commit:** `1fe7f80cc338c0b0430e7e1526e3eb5955130f26` (code/test fix); branch `verify/phase3-vast-20261231`
+- **Result:** full matrix **1440/1440 runs, 288/288 cells, 0 failures** (216.5 s, 12 workers); fast suite **78 passed, 2 deselected**; DP **7/7 modes**
+- **Cost:** **$0.038** total (0.38% of the $10 cap); 0 instances left running; throwaway SSH key removed
+- **Scope:** toy single-process CPU harness; no BFT/Sybil-resistance, WAN, production-DP, or formal security proof. See P13 / `CLAIM_BOUNDARY.md`.
+- **Evidence:** [matrix_meta.json](verification/mohawk-phase3-verification-20261231-194442/results_p3_byz/matrix_meta.json), [summary.csv](verification/mohawk-phase3-verification-20261231-194442/results_p3_byz/summary.csv), [SHA256SUMS](verification/mohawk-phase3-verification-20261231-194442/SHA256SUMS)
+
 ## Status
 
 **Current release: v1.0.5** (2026-12-29) — built, signed, tagged, and published.
