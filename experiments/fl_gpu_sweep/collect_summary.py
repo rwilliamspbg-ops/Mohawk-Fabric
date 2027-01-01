@@ -133,7 +133,9 @@ def main() -> int:
             cells[(r.get("n_clients"), r.get("byzantine_f"), r.get("aggregator"), r.get("attack"))].append(r)
         for k, rs in sorted(cells.items(), key=lambda kv: tuple(str(x) for x in kv[0])):
             deltas = [float(r["delta_mean"]) for r in rs if r.get("delta_mean") not in ("", None)]
-            print(f"| {k[0]} | {k[1]} | {k[2]} | {k[3]} | {sum(1 for r in rs if str(r.get('ok')).lower() in ('true','1','yes'))} | {len(rs)} | {fmt(mean(deltas)) if deltas else 'n/a'} |")
+            ok_runs = sum(int(float(r.get("ok_runs") or 0)) for r in rs)
+            failed_runs = sum(int(float(r.get("failed_runs") or 0)) for r in rs)
+            print(f"| {k[0]} | {k[1]} | {k[2]} | {k[3]} | {ok_runs} | {failed_runs} | {fmt(mean(deltas)) if deltas else 'n/a'} |")
 
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)

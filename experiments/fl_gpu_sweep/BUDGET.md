@@ -12,6 +12,8 @@ Hard cap: **$10.00** total account spend for the test. Target for the fresh swee
 | Offer | RTX 4070, 12282 MiB, 16 effective CPU cores, 100 GB disk, UK |
 | GPU rate (`dph_total`) | $0.121111111/h |
 | Start (UTC) | 2027-01-01T17:53:06Z |
+| Stop (UTC) | 2027-01-01T19:15:25Z |
+| Duration | 1.372 h |
 | SSH | ssh4.vast.ai:34524 |
 | Purpose | larger-model FL sweep, throughput, full BFT/Sybil matrix, security tests |
 
@@ -27,8 +29,8 @@ These were stopped to stop accrual before the fresh FL setup. Their data was not
 ## Fresh-run accounting
 
 - Start: 2027-01-01T17:53:06Z.
-- Current rate: $0.121111/h GPU + storage/egress; invoice rows for 69427342 show GPU charge, storage charge, and download charge separately.
-- Expected duration: setup + larger sweep + throughput + full BFT matrix + security ≈ 1.0–1.5 h.
+- Current rate: $0.121111/h GPU + storage/egress; final invoice rows for 69427342: GPU 1.353 h × $0.0933 = $0.126; storage 1.371 h × $0.0278 = $0.038; download $0.024; total **$0.188**.
+- Actual duration: 1.372 h; total fresh invoice $0.188.
 - At $0.121/h, 1.5 h is ≈ $0.18 plus storage/download; comfortably under the $3 target.
 - Stop/destroy after copying artifacts; record final `stop` UTC and actual invoice rows for 69427342.
 - Account balance before fresh setup: $9.88 credit; hard cap remains $10.00 total account spend. Prior invoice totals are historical; this ledger isolates the fresh sweep.
@@ -37,7 +39,7 @@ These were stopped to stop accrual before the fresh FL setup. Their data was not
 
 1. Copy all `results.json`, per-config JSON, `summary.csv`, logs, and this ledger locally.
 2. Run `sha256sum` over copied artifacts; record in `SHA256SUMS`.
-3. `vastai stop instance 69427342`, then `vastai destroy instance 69427342` (or stop if destroy is unavailable).
-4. Verify `show instances` has 0 running instances.
-5. Record final stop UTC, actual fresh-run cost from `show invoices-v1`, and remaining budget.
+3. `vastai stop instance 69427342`, then `vastai destroy instance 69427342` (or stop if destroy is unavailable). Done: instance 69427342 destroyed; `show instances` returns 0.
+4. Verify `show instances` has 0 running instances. Done: empty list.
+5. Record final stop UTC, actual fresh-run cost from `show invoices`, and remaining budget. Done: stop 2027-01-01T19:15:25Z; fresh invoice $0.188; account credit $9.67.
 6. Do not leave a throwaway SSH key or instance running.

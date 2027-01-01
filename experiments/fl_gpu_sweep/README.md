@@ -4,7 +4,7 @@ Scope: a **controlled FL algorithm/aggregation/poisoning sweep** on a single NVI
 
 ## What is measured
 
-- **63/126-config sweep** with the larger model: 7 methods × 6 attacks × 3 seeds (the legacy 63-run grid uses 3 attacks; this run uses all six).
+- **126-config sweep** with the larger model: 7 methods × 6 attacks × 3 seeds. (The legacy 63-run grid uses 3 attacks; this run uses all six.)
 - **Throughput**: a separate 1-round, fixed-data, larger-model run repeated over 3 seeds; reports wall time, examples/tokens per second, and parameters.
 - **BFT scale**: the full 1,440-run Byzantine/Sybil grid (n=10/20, f=1/2/3 or 1/4/6, Sybil 0/2, four aggregators, six attacks, five seeds), with a larger scale model than the smoke preset.
 - **Security**: the repository’s FL security tests (native SecAgg, DP-SGD accountant, Byzantine matrix wiring, P0 security wiring) plus `make security` where the toolchain is available.
@@ -95,7 +95,7 @@ python3 -m pytest -q \
 
 ## Budget
 
-Record `start` and `stop` UTC timestamps, instance ID, GPU, `dph_total`, disk, and observed hours. The instance used for this sweep is `69427342` (RTX 4070, 12 GB, UK, ~$0.121/h). Stop/destroy it after the last artifact is copied; do not leave it running. See `BUDGET.md` in the run directory for the actual ledger.
+Record `start` and `stop` UTC timestamps, instance ID, GPU, `dph_total`, disk, and observed hours. The instance used for this sweep is `69427342` (RTX 4070, 12 GB, UK, ~$0.121/h), stopped at 2027-01-01T19:15:25Z; fresh invoice $0.188. Stop/destroy it after the last artifact is copied; do not leave it running. See `BUDGET.md` for the actual ledger and `RESULTS_20270101.md` for the measured results.
 
 ## Claim boundary
 
