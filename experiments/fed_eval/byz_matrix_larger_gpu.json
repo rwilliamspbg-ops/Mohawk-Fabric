@@ -1,0 +1,138 @@
+{
+  "description": "Phase 3 Byzantine/Sybil matrix presets. The full preset covers n in {10,20}, f in {1, floor(n/5), floor(n/3)}, Sybil identity counts 0/2, all four required aggregators, all six attacks (none + five poisoning rules), and five seeds. The smoke preset is a fast runner/config smoke, not a results artifact.",
+  "presets": {
+    "full": {
+      "aggregators": [
+        "fedavg",
+        "multi-krum",
+        "coordinate-median",
+        "trimmed-mean"
+      ],
+      "attacks": [
+        "none",
+        "label-flip",
+        "scale",
+        "sign-flip",
+        "gaussian",
+        "alie"
+      ],
+      "byzantine_f": {
+        "10": [
+          1,
+          2,
+          3
+        ],
+        "20": [
+          1,
+          4,
+          6
+        ]
+      },
+      "n_clients": [
+        10,
+        20
+      ],
+      "seeds": [
+        42,
+        43,
+        44,
+        45,
+        46
+      ],
+      "sybil_identities": [
+        0,
+        2
+      ],
+      "template": {
+        "alie_scale": 1.0,
+        "alie_target": "global",
+        "alpha": 1.0,
+        "batch_size": 32,
+        "bft_protection": true,
+        "central_epochs": 1,
+        "d_model": 96,
+        "data_limit": 256,
+        "device": "cuda",
+        "dp_mode": "none",
+        "dropout": 0.0,
+        "equal_clients": false,
+        "ffn_dim": 192,
+        "gaussian_sigma": 0.1,
+        "label_flip_frac": 0.2,
+        "local_epochs": 1,
+        "lr": 0.01,
+        "method": "fedavg",
+        "n_heads": 4,
+        "n_layers": 2,
+        "rounds": 6,
+        "scale": 5.0,
+        "secagg_mode": "none",
+        "seq_len": 64,
+        "threads": 1,
+        "val_fraction": 0.1,
+        "weight_decay": 0.0
+      }
+    },
+    "smoke": {
+      "aggregators": [
+        "fedavg",
+        "multi-krum",
+        "coordinate-median",
+        "trimmed-mean"
+      ],
+      "attacks": [
+        "none",
+        "label-flip",
+        "scale",
+        "sign-flip",
+        "gaussian",
+        "alie"
+      ],
+      "byzantine_f": {
+        "5": [
+          1
+        ]
+      },
+      "n_clients": [
+        5
+      ],
+      "seeds": [
+        42
+      ],
+      "sybil_identities": [
+        0,
+        1
+      ],
+      "template": {
+        "alie_scale": 2.0,
+        "alie_target": "global",
+        "alpha": 1.0,
+        "batch_size": 16,
+        "bft_protection": false,
+        "central_epochs": 1,
+        "d_model": 32,
+        "data_limit": 128,
+        "device": "cpu",
+        "dp_mode": "none",
+        "dropout": 0.0,
+        "equal_clients": false,
+        "ffn_dim": 64,
+        "gaussian_sigma": 0.5,
+        "label_flip_frac": 0.2,
+        "local_epochs": 1,
+        "lr": 0.01,
+        "method": "fedavg",
+        "n_heads": 2,
+        "n_layers": 1,
+        "rounds": 2,
+        "scale": 5.0,
+        "secagg_mode": "none",
+        "seq_len": 32,
+        "threads": 1,
+        "val_fraction": 0.1,
+        "weight_decay": 0.0
+      }
+    }
+  },
+  "schema": "fed-eval-byz-matrix/1"
+}
