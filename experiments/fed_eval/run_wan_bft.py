@@ -317,7 +317,7 @@ def main() -> None:
     )
     topology = {
         "schema": SCHEMA,
-        "topology": "one primary host; 9 processes: 1 coordinator + 8 clients; real TCP 127.0.0.1; application-level Link",
+        "topology": f"one primary host; {1 + args.clients} processes: 1 coordinator + {args.clients} clients; real TCP 127.0.0.1; application-level Link",
         "processes": {"coordinator": 1, "clients": args.clients, "total": 1 + args.clients},
         "network": {"transport": "TCP loopback", "latency_ms": args.latency_ms, "loss_prob": args.loss_prob,
                    "ack_timeout": args.ack_timeout, "max_retries": args.max_retries,
