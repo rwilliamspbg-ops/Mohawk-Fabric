@@ -506,6 +506,43 @@ The full gate is `make fl-beta-full` (2D + real); `make fl-beta` is the fast
 v1.0 ships inference-only. No throughput or learning-quality numbers are claimed
 by the tiny/loopback runs.
 
+### Controlled WAN/BFT matrix — 2027-01-02 (toy harness, one host)
+
+This is a separate controlled experiment, not a production WAN/BFT deployment.
+It uses `run_wan_bft.py`: 20 clients, f=7 (35.0%), sybil=0, 4 aggregators
+(fedavg, multi-krum, coordinate-median, trimmed-mean), 6 attacks, 3 seeds,
+5 rounds, lr=0.01, 30 ms RTT, 1% frame loss, 21 processes on one host.
+The 8-round convergence run uses lr=0.001 and 0% loss, same 20/f=7 topology.
+
+- **FL Beta 2D:** 14/14 PASS, 0 failed, 2 notes.
+- **WAN/BFT 35% matrix:** **72/72 OK** (24 aggregator/attack cells × 3 seeds)
+  after one transient flaky `trimmed-mean/gaussian/seed43` rerun. Final MSE is
+  high and not converged at lr=0.01/5 rounds, so use the 8-round run for
+  convergence claims.
+- **8-round convergence:** **8/8 OK**, monotonic curves for all aggregators/
+  attacks; final MSE 18.61–20.79. Label-flip deltas: fedavg +2.093,
+  coordinate-median +1.857, trimmed-mean +1.862, multi-krum +0.720.
+- 5-round label-flip deltas: fedavg +2.328, coordinate-median +2.339,
+  trimmed-mean +2.316, multi-krum -0.366. ALIE deltas: fedavg +0.380,
+  multi-krum +0.026, coordinate-median +0.397, trimmed-mean +0.403.
+  Gaussian is ~neutral for all aggregators. Scale/sign-flip have negative
+  deltas for every aggregator in this toy setup (training/attack artifact,
+  not a claim that they help).
+- MultiKrum selects 13/20 and keeps 4 Byzantine in for none/label-flip/
+  gaussian/alie; it is outside its f<n/3 guarantee at 7/20. Median/trimmed-mean
+  use all 20 clients (Byz=7 is expected; robustness comes from the statistic).
+- Throughput: mean 3.272 Mbps per round, p95 4.478; mean run 26.7 s;
+  16,634 sent / 147 dropped frames. Retries/ack-timeout counters are nonzero
+  from a flaky stop-and-wait link; all final runs succeeded.
+- Limits: toy 32-dim MLP, one host, app-level Link, not multi-region/production
+  BFT; real HF/PEFT Llama FL Beta gate not run locally (missing
+  `transformers`/`peft`/llama build); the 5-round matrix is not a converged
+  training claim.
+- Artifacts: [`WAN_FL_BETA_RESULTS_20270102.md`](WAN_FL_BETA_RESULTS_20270102.md),
+  `experiments/fed_eval/results_wan35_20270102_final/` (72/72),
+  `experiments/fed_eval/results_wan35_convergence8_noloss_20270102/` (8/8),
+  `experiments/fed_eval/results_fl_beta_2d_20270102/`, `SHA256SUMS`.
+
 ---
 
 ## Security and licensing
