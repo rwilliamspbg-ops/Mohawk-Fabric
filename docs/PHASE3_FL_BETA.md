@@ -1,15 +1,17 @@
 # Phase 3: FL Beta acceptance
 
-Status: **full real FL Beta gate PASS (rerun 2026-12-29)**. The real HF/PEFT trainer -> Go
+Status: **full real FL Beta gate PASS (rerun 2027-01-02)**. The real HF/PEFT trainer -> Go
 `federationd` -> merged adapter -> GGUF -> llama.cpp engine harness passes
-6/6 scenarios, 445 PASS lines, 0 failed/notes/unverified (per-scenario summary
-counts: real-1 46, real-2 39, real-3 43, real-4 10, real-5 23, real-6 44).
-The rerun used `/tmp/flvenv312` (Python 3.14, torch 2.16.0+cpu, transformers
+6/6 scenarios, 233 PASS lines / 205 harness assertions, 0 failed/notes/unverified
+(per-scenario summary counts: real-1 46, real-2 39, real-3 43, real-4 10,
+real-5 23, real-6 44). This supersedes the earlier 2026-12-29 445 PASS-line
+count in this file; 2027-01-02 is the current run.
+The rerun used `/tmp/flvenv312` (Python 3.14, torch 2.14.1+cpu, transformers
 5.27.1, peft 0.22.0) and the CPU llama.cpp build
-(`/home/ryan/.local/llama/src/build/bin/llama-server` plus
-`convert_lora_to_gguf.py`). The 445 count includes every `[PASS]` line in the
-run (fast 2D harness 14/14 with 2 notes, preflight/engine assertions, and
-per-scenario PASS lines); the summary counts sum to 205 scenario checks. FL Beta is accepted for its Beta scope
+(`/c/Users/rwill/Ghostlink/third_party/llama.cpp/build/bin/llama-server` plus
+`convert_lora_to_gguf.py`). The 233 count includes every `[PASS]` line in the
+run (preflight/probe/engine evidence, plus per-scenario PASS lines); the
+per-scenario summary counts sum to 205 harness assertions. FL Beta is accepted for its Beta scope
 (tiny/LoRA, 2-3 LAN clients, localhost/token/optional TLS; no WAN/plugin/full-model).
 
 ## What Phase 3 must decide
@@ -111,10 +113,10 @@ tamper, and negative cases. It does not mock the coordinator or engine.
 | real-5 restart/auth/metrics/tamper | PASS (23 checks) | Published round/artifact survives restart; signature/key_id/payload verify; missing/wrong bearer 401; `/health` 200; metrics counters; tampered artifact fails |
 | real-6 negative cases (fail closed) | PASS (44 checks) | Bad/duplicate/unknown/non-finite/dimension/digest/publish-order/tamper cases return documented errors; no invalid publish; recovery round works |
 
-Overall: **6/6 scenarios, 445 PASS lines, 0 failed, 0 notes, 0 unverified.**
-The per-scenario summary counts sum to 205; the remaining PASS lines are the
-fast 2D harness (14/14, 2 notes), preflight/engine assertions, and per-scenario
-PASS lines from the same run. These are tiny/loopback functional
+Overall: **6/6 scenarios, 233 PASS lines / 205 harness assertions, 0 failed,
+0 notes, 0 unverified.** The per-scenario summary counts sum to 205; the
+remaining PASS lines are preflight/probe/engine evidence from the same run.
+The fast 2D harness (14/14, 2 notes) is separate. These are tiny/loopback functional
 checks, not throughput, latency, scale, or production-learning claims.
 
 ## Commands
@@ -148,8 +150,8 @@ external prerequisites are not available in the hosted default job.
 
 **Gate result: full real gate PASS; FL Beta ACCEPTED (Beta scope).** All eight
 criteria are satisfied by the real gate and the 2D regression: 6/6 real
-scenarios, 445 PASS lines, 0 failed/notes/unverified; 2D 14/14, 0 failed,
-2 notes. The 2D slice alone is not the full proof; the real gate is.
+scenarios, 233 PASS lines / 205 harness assertions, 0 failed/notes/unverified;
+2D 14/14, 0 failed, 2 notes. The 2D slice alone is not the full proof; the real gate is.
 
 ## Post-Beta limits / out of scope
 
