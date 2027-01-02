@@ -76,7 +76,7 @@ and measurable Beta gates over vague claims.
 
 The product is deliberately honest about maturity. Inference wiring, split
 placement, failover, authz, and parity have local verification evidence. FL
-Beta's full real gate passes (6/6 scenarios, 445 real-gate PASS lines); it is
+Beta's full real gate passes (6/6 scenarios, 233 real-gate PASS lines / 205 harness assertions); it is
 accepted for its Beta scope. Throughput, latency, WAN, and production-readiness
 claims are not made from tiny loopback runs or warmed builds.
 
@@ -89,7 +89,7 @@ claims are not made from tiny loopback runs or warmed builds.
 | Inference engine | Ghostlink (MIT), imported at `f024f9d`; llama.cpp/ggml-rpc runtime | Integrated for Phase 2 harnesses |
 | Workers | External RPC-enabled llama.cpp workers / ggml-rpc | Used by Phase 2 harnesses; not built by this repo |
 | Plugin | AF_XDP datapath, AGPL-3.0, separate repository/process, optional | Separate; not required by core |
-| FL Beta | Full real gate PASS (6/6 scenarios, 445 PASS lines) + 2D orchestration 14/14 | **Accepted (Beta scope)**; remote/mTLS/WAN/plugin/full-model out of scope |
+| FL Beta | Full real gate PASS (6/6 scenarios, 233 PASS lines; 205 harness assertions) + 2D orchestration 14/14 | **Accepted (Beta scope)**; remote/mTLS/WAN/plugin/full-model out of scope |
 | Packaging / install | `install.sh`, Docker/Compose, K8s/Helm, release artifacts, clean-room script | Implemented; clean-room PASS (0 failures/0 skips); package-check/gateway-smoke/docker-smoke green |
 | Security / supply chain | mTLS package/wiring, SBOM, fuzz, signing/verify, rotation docs, hardening CI | Implemented; `make security` green; hardening workflow success (5 jobs incl. fuzz-long); SBOM 5 files/1,162 components; Go 1.27.2 pin; v1.0.5 signed/published (`d866540`, manifest `dirty_tree: false`, 9 artifacts, no private key) |
 | SDKs | Go/Rust/Python/TypeScript thin clients + conformance | Implemented; `make sdk-conformance` 9/9 mock |
@@ -112,7 +112,7 @@ scale, or production readiness.
 | API-key authz | PASS | `make authz`: missing/wrong key 401, correct key 200, `/health` public 200 in this build; 3/3 |
 | Single-node parity | PASS | `make parity` `--trials 3`: identical model id/content/usage, genuine split evidence |
 | Phase 2 gate | PASS | `make phase2` (failover + authz + parity) rerun 2026-12-29 on loopback CPU: failover/authz PASS, parity 3/3 trials (model id, exact content, usage, genuine two-worker RPC split, same build); `stories15M-q4_0.gguf`, llama.cpp 1.1.1-dev (7f6ead1). Loopback/CPU only, not hardware/GPU/LAN/latency/throughput |
-| FL Beta | Full real gate PASS (6/6, 445 PASS lines, 0 failed/notes/unverified) + 2D 14/14, 0 failed, 2 notes | Real HF/PEFT trainer -> Go coordinator -> merged adapter -> GGUF -> llama.cpp engine; restart/auth/signature/tamper/negatives; rerun 2026-12-29 |
+| FL Beta | Full real gate PASS (6/6, 233 PASS lines / 205 harness assertions, 0 failed/notes/unverified) + 2D 14/14, 0 failed, 2 notes | Real HF/PEFT trainer -> Go coordinator -> merged adapter -> GGUF -> llama.cpp engine; restart/auth/signature/tamper/negatives; rerun 2027-01-02 |
 | Gateway control plane | PASS (integration) | `make test-gateway`: 401 auth, routing/OpenAI shape, deterministic placement, fail-closed 503/no in-flight retry, failover to healthy replica, streaming `[DONE]`, audit redaction, metrics, admin key, federation/plugin status, no-workers/capacity, `/ready` |
 | Packaging / clean-room | PASS | `make package-check`, `make gateway-smoke`, `make docker-smoke`; `make cleanroom` 0 failures/0 skips; install from tarball/source, Docker, K8s dry-run, Helm template |
 | Security / supply chain | PASS | `make security`: license self-test + 176-file gate, SBOM 5 files/1,162 components (521 core, 2 Go, 520 Rust), mTLS positive + 3 negatives, Go fuzz, Rust bounded harness; v1.0.5 signed/published (`d866540`, manifest `dirty_tree: false`, 9 artifacts, no private key); hardening workflow success (5 jobs); actionlint clean |
@@ -156,9 +156,10 @@ Details: [`experiments/fed_eval/README.md`](experiments/fed_eval/README.md),
 [P2_DP_SGD.md](experiments/fed_eval/P2_DP_SGD.md), and
 [CLAIM_BOUNDARY.md](experiments/fed_eval/CLAIM_BOUNDARY.md).
 
-> **Rerun note.** Phase 2 (`make phase2`) and the FL Beta full real gate were
-> rerun 2026-12-29 on the environment described above (loopback CPU; the FL gate
-> uses `/tmp/flvenv312` and the CPU llama.cpp build). The Gateway, packaging,
+> **Rerun note.** Phase 2 (`make phase2`) was rerun 2026-12-29 on the environment
+> described above (loopback CPU; the FL gate uses `/tmp/flvenv312` and the CPU
+> llama.cpp build). The FL Beta full real gate was rerun 2027-01-02 (6/6,
+> 233 PASS lines / 205 harness assertions) with the same loopback/CPU setup. The Gateway, packaging,
 > security, SDK, GUI, mTLS, and arm64-qemu gates were rerun on 2026-12-29 with
 > the commands shown in
 > [docs/V1_0_RELEASE_READINESS.md](docs/V1_0_RELEASE_READINESS.md);
@@ -481,12 +482,12 @@ Current status:
   [PHASE3_FL_BETA.md](docs/PHASE3_FL_BETA.md) define the internal/real API,
   artifact/digest/signature rules, strategies, persistence, auth/transport
   boundary, and acceptance scenarios.
-- **Full real gate:** PASS **6/6 scenarios, 445 PASS lines, 0 failed/notes/unverified**
-  — real-1 FedAvg 46, real-2 median/outlier 39, real-3 MultiKrum 43,
-  real-4 determinism 10, real-5 restart/auth/metrics/tamper 23, real-6 negatives 44
-  (205 scenario checks); 445 counts every `[PASS]` line, including the fast 2D
-  harness (14/14, 2 notes), preflight/engine assertions, and per-scenario PASS
-  lines. It uses the real HF Transformers+PEFT trainer (shared frozen A, B-only
+- **Full real gate:** PASS **6/6 scenarios, 233 PASS lines / 205 harness assertions,
+  0 failed/notes/unverified** — real-1 FedAvg 46, real-2 median/outlier 39,
+  real-3 MultiKrum 43, real-4 determinism 10, real-5 restart/auth/metrics/tamper
+  23, real-6 negatives 44 (205 scenario checks). The 233 `[PASS]` lines include
+  205 harness assertions plus preflight/probe/engine evidence; the fast 2D
+  harness (14/14, 2 notes) is separate and reruns as 14/14. It uses the real HF Transformers+PEFT trainer (shared frozen A, B-only
   updates), the Go coordinator (A/B, HMAC signature/key_id, durable state, bearer
   auth, metrics, tamper), merged adapter -> GGUF LoRA -> llama.cpp `/completion`
   HTTP 200, restart/survive, 401s, metrics, and fail-closed negatives. The fast
@@ -535,13 +536,15 @@ The 8-round convergence run uses lr=0.001 and 0% loss, same 20/f=7 topology.
   16,634 sent / 147 dropped frames. Retries/ack-timeout counters are nonzero
   from a flaky stop-and-wait link; all final runs succeeded.
 - Limits: toy 32-dim MLP, one host, app-level Link, not multi-region/production
-  BFT; real HF/PEFT Llama FL Beta gate not run locally (missing
-  `transformers`/`peft`/llama build); the 5-round matrix is not a converged
-  training claim.
+  BFT; the real HF/PEFT Llama FL Beta gate was run 2027-01-02 (6/6,
+  233 PASS lines / 205 harness assertions) on the tiny 1-layer fixture; the
+  5-round WAN matrix is not a converged training claim.
 - Artifacts: [`WAN_FL_BETA_RESULTS_20270102.md`](WAN_FL_BETA_RESULTS_20270102.md),
   `experiments/fed_eval/results_wan35_20270102_final/` (72/72),
   `experiments/fed_eval/results_wan35_convergence8_noloss_20270102/` (8/8),
-  `experiments/fed_eval/results_fl_beta_2d_20270102/`, `SHA256SUMS`.
+  `experiments/fed_eval/results_fl_beta_2d_20270102/`,
+  `experiments/fed_eval/results_fl_beta_real_20270102/` (log, summary, engine
+  GGUF), `SHA256SUMS`.
 
 ---
 
@@ -625,9 +628,10 @@ from `d866540` (manifest `dirty_tree: false`, 9 artifacts, no private key).
   `make sbom sbom-check` on every PR. The Dockerfile and `deploy/cleanroom.py`
   both pin `golang:1.27.2-bookworm`. Neither SBOM is a vulnerability scan
   (grype remains separate).
-- **Real GGUF/FL prerequisites:** the full real FL Beta gate and Phase 2 were
-  rerun 2026-12-29 on loopback CPU (FL: `/tmp/flvenv312` + CPU llama.cpp build;
-  Phase 2: `stories15M-q4_0.gguf`, llama.cpp 1.1.1-dev). The FL real env setup
+- **Real GGUF/FL prerequisites:** the full real FL Beta gate was rerun
+  2027-01-02 on loopback CPU (6/6, 233 PASS lines / 205 harness assertions;
+  `/tmp/flvenv312` + CPU llama.cpp build), and Phase 2 was rerun 2026-12-29
+  (`stories15M-q4_0.gguf`, llama.cpp 1.1.1-dev). The FL real env setup
   is reproducible/committed (`make fl-real-env`, `make fl-llama-build` pinned to
   `7f6ead1`, `make fl-real-env-check`); `/tmp` is tmpfs and can be pressured,
   so a clean host uses the committed setup. Full Phase 2 (`make phase2`) was

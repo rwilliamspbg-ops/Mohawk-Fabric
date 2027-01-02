@@ -30,7 +30,21 @@ def python_ok(py: str) -> bool:
 
 
 def llama_ok(src: Path) -> bool:
-    return (src / "convert_lora_to_gguf.py").is_file() and (src / "build" / "bin" / "llama-server").is_file()
+    server = src / "build" / "bin" / "llama-server"
+    if not server.is_file():
+        server = src / "build" / "bin" / "llama-server.exe"
+    converter = src / "convert_lora_to_gguf.py"
+    if not converter.is_file():
+        converter = src / "tools" / "llama.cpp" / "convert_lora_to_gguf.py"
+    return converter.is_file() and server.is_file()
+
+
+def _native_path(value: str) -> Path:
+    r"""Accept MSYS-style /c/... paths on Windows (C:\...)."""
+    s = str(value)
+    if os.name == "nt" and len(s) > 2 and s.startswith("/") and s[1].isalpha() and s[2] == "/":
+        return Path(f"{s[1].upper()}:{s[2:]}")
+    return Path(s)
 
 
 def main() -> int:
@@ -42,13 +56,13 @@ def main() -> int:
     args = ap.parse_args()
 
     problems: list[str] = []
-    py = Path(args.venv)
+    py = _native_path(args.venv)
     if not py.is_file():
         problems.append(f"FL python missing: {py} (run: make fl-real-env)")
     elif not python_ok(args.venv):
         problems.append(f"FL python missing deps (torch/transformers/peft/...) in {py}")
 
-    src = Path(args.llama_src)
+    src = _native_path(args.llama_src)
     if not llama_ok(src):
         problems.append(f"llama.cpp build missing (llama-server/convert_lora_to_gguf.py) in {src} (run: make fl-llama-build)")
 

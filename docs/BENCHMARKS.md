@@ -116,9 +116,10 @@ FL Beta is tiny/LoRA on 2-3 LAN clients. The gate exercises the real path
 functional scenarios (persistence, signing, auth, metrics, tamper, restart,
 fail-closed negatives). It is not a throughput or accuracy benchmark. Do not
 derive tokens/sec, convergence rates, or quality comparisons from it; the full
-real gate is documented separately and was rerun on 2026-12-29 (6/6 scenarios,
-445 PASS lines, 0 failed/notes/unverified) after provisioning the CPU venv and
-llama-server; it is not a throughput/accuracy benchmark.
+real gate is documented separately and was rerun on 2027-01-02 (6/6 scenarios,
+233 PASS lines / 205 harness assertions, 0 failed/notes/unverified) after
+provisioning the CPU venv and llama-server; it is not a throughput/accuracy
+benchmark.
 
 ## 6. Recording results
 

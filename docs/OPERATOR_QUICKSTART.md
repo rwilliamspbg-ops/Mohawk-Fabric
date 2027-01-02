@@ -213,14 +213,15 @@ full procedure and evidence checklist are in
   print(doc.digest == adapter_digest(doc.vector))  # True
   PY
   ```
-  The full real FL Beta gate was rerun on 2026-12-29 after provisioning
-  `/tmp/flvenv312` (Python 3.14, torch 2.16.0+cpu, transformers 5.27.1,
-  peft 0.22.0) and the CPU llama.cpp build (`/home/ryan/.local/llama/src/build/bin/llama-server`
-  plus `convert_lora_to_gguf.py`): PASS 6/6 scenarios, 445 PASS lines,
-  0 failed/notes/unverified (`make fl-beta-full`). It is not part of this
-  quickstart, which uses the mock/fake workers. Do not quote a stale count:
-  the current run has 445 `[PASS]` lines (fast 2D 14/14 + 2 notes plus real
-  scenarios and preflight/engine assertions).
+  The full real FL Beta gate was rerun on 2027-01-02 after provisioning
+  `/tmp/flvenv312` (Python 3.14, torch 2.14.1+cpu, transformers 5.27.1,
+  peft 0.22.0) and the CPU llama.cpp build (`/c/Users/rwill/Ghostlink/third_party/llama.cpp`
+  plus `convert_lora_to_gguf.py`): PASS 6/6 scenarios, 233 PASS lines /
+  205 harness assertions, 0 failed/notes/unverified (`make fl-beta-full`;
+  log `experiments/fed_eval/results_fl_beta_real_20270102/fl_beta_real_run4.log`).
+  It is not part of this quickstart, which uses the mock/fake workers. The
+  current run has 233 `[PASS]` lines; the earlier 2026-12-29 run reported
+  445 in this file, so quote the current count, not the stale one.
 - **No WAN/full-model/throughput claims.** Phase 2/FL evidence is functional
   loopback/CI evidence unless a gate explicitly says otherwise.
 
