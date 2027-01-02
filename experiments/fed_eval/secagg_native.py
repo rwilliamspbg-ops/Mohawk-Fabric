@@ -368,7 +368,10 @@ def native_secagg_aggregate(
         ]
         plain_total = _u32_sum(quantized_live)
         masks_canceled = all(
-            torch.equal(total[key], plain_total[key]) for key in total
+            # PyTorch does not implement torch.equal for uint32; cast to int64
+            # (values are bounded by n*q_max < 2**31) to keep the exactness check.
+            torch.equal(total[key].to(torch.int64), plain_total[key].to(torch.int64))
+            for key in total
         )
 
         aggregate: dict[str, torch.Tensor] = {}

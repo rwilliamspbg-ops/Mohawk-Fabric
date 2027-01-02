@@ -88,12 +88,12 @@ def test_native_masks_are_nonzero_and_not_plaintext() -> None:
     quantized = [clients[i].quantize(states[i]) for i in range(3)]
     for i in range(3):
         for k in states[i]:
-            assert not torch.equal(masked[i][k], quantized[i][k]), (i, k)
+            assert not torch.equal(masked[i][k].to(torch.int64), quantized[i][k].to(torch.int64)), (i, k)
     # The masked sum equals the quantized plain sum mod 2**32.
     total = sn._u32_sum(masked)
     plain = sn._u32_sum(quantized)
     for k in total:
-        assert torch.equal(total[k], plain[k])
+        assert torch.equal(total[k].to(torch.int64), plain[k].to(torch.int64))
 
 
 def test_native_round_id_changes_masks() -> None:

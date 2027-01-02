@@ -1,0 +1,147 @@
+{
+  "schema": "mf-lan-split-v1",
+  "timestamp": "2027-01-02T00:55:46.046210+00:00",
+  "host": "98d7c90ef174",
+  "repo_commit": "9d53a79ad8c81677d7a3a22b039e75aa8b1be5d2",
+  "model": "/root/models/stories15M-q4_0.gguf",
+  "topology": {
+    "coordinator_host": "127.0.0.1",
+    "coordinator_port": 56439,
+    "rpc_host": "127.0.0.1",
+    "rpc_ports": [
+      15011,
+      15012
+    ],
+    "worker_mode": "remote",
+    "non_loopback": false
+  },
+  "split": {
+    "tensor_split": "1,1,1",
+    "ctx_size": 128,
+    "max_tokens": 16,
+    "prompt": "Reply with exactly: OK"
+  },
+  "runs": {
+    "full_baseline": {
+      "label": "full_baseline",
+      "mode": "full",
+      "coordinator": "http://127.0.0.1:47221",
+      "rpc_endpoints": [],
+      "tensor_split": null,
+      "log": "/root/perf-artifacts/wan/resume_primary_second/full_baseline.log",
+      "status": "PASS",
+      "error": null,
+      "layers": {},
+      "buffers_mib": {},
+      "device_ports": {},
+      "content": "Suddenled, \"I'm going to the park today. I",
+      "usage": {
+        "completion_tokens": 16,
+        "prompt_tokens": 34,
+        "total_tokens": 50,
+        "prompt_tokens_details": {
+          "cached_tokens": 33
+        }
+      },
+      "ttft_ms": 1.0,
+      "latency_ms": 6.7,
+      "completion_tok_s": 2401.16,
+      "finish_reason": "length",
+      "trials": 3,
+      "trial_latencies_ms": [
+        6.9,
+        6.6,
+        6.7
+      ],
+      "trial_ttfts_ms": [
+        1.2,
+        0.9,
+        1.0
+      ],
+      "trial_tok_s": [
+        2322.77,
+        2421.65,
+        2401.16
+      ]
+    },
+    "lan_split": {
+      "label": "lan_split",
+      "mode": "remote",
+      "coordinator": "http://127.0.0.1:56439",
+      "rpc_endpoints": [
+        "127.0.0.1:15011",
+        "127.0.0.1:15012"
+      ],
+      "tensor_split": "1,1,1",
+      "log": "/root/perf-artifacts/wan/resume_primary_second/lan_split.log",
+      "status": "PASS",
+      "error": null,
+      "layers": {
+        "RPC0": [
+          0,
+          1,
+          2
+        ],
+        "RPC1": [
+          3,
+          4
+        ]
+      },
+      "buffers_mib": {
+        "127.0.0.1:15011-kv": 0.84,
+        "127.0.0.1:15011-model": 1.61,
+        "127.0.0.1:15012-kv": 0.56,
+        "127.0.0.1:15012-model": 1.07
+      },
+      "device_ports": {},
+      "endpoint_buffers_mib": {
+        "127.0.0.1:15011": {
+          "kv": 0.84,
+          "model": 1.61
+        },
+        "127.0.0.1:15012": {
+          "kv": 0.56,
+          "model": 1.07
+        }
+      },
+      "content": "Suddenled, \"I'm going to the park today. I",
+      "usage": {
+        "completion_tokens": 16,
+        "prompt_tokens": 34,
+        "total_tokens": 50,
+        "prompt_tokens_details": {
+          "cached_tokens": 33
+        }
+      },
+      "ttft_ms": 115.1,
+      "latency_ms": 2010.3,
+      "completion_tok_s": 7.96,
+      "finish_reason": "length",
+      "trials": 3,
+      "trial_latencies_ms": [
+        2012.2,
+        2008.6,
+        2010.3
+      ],
+      "trial_ttfts_ms": [
+        119.4,
+        115.1,
+        113.9
+      ],
+      "trial_tok_s": [
+        7.95,
+        7.97,
+        7.96
+      ]
+    }
+  },
+  "comparison": {
+    "content_matches_baseline": true,
+    "baseline_content": "Suddenled, \"I'm going to the park today. I",
+    "lan_content": "Suddenled, \"I'm going to the park today. I",
+    "latency_ms_lan_vs_baseline": 2003.6,
+    "latency_ratio_lan_vs_baseline": 300.045
+  },
+  "blockers": [],
+  "pass": true
+}
